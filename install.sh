@@ -163,8 +163,10 @@ echo "ANDROID=$ANDROID" > /etc/lumen/install.conf
 chown -R root:root "$NEW"
 chmod -R u=rwX,go=rX "$NEW" /etc/lumen
 chmod 755 "$NEW"/bin/*
-if ! PYTHONPATH="$NEW" PYTHONDONTWRITEBYTECODE=1 timeout 120 \
-        python3 -c 'import lumen.shell, lumen.input, lumen.osk_view, lumen.remote'; then
+# From inside $NEW: Python looks in the current folder first, which may well be
+# another copy of Lumen TV.
+if ! (cd "$NEW" && PYTHONPATH="$NEW" PYTHONDONTWRITEBYTECODE=1 timeout 120 \
+        python3 -c 'import lumen.shell, lumen.input, lumen.osk_view, lumen.remote'); then
     rm -rf "$NEW"
     echo "The new version does not start on this system; nothing was changed." >&2
     exit 1
