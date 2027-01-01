@@ -244,7 +244,7 @@ class KeyboardTest(unittest.TestCase):
             out.type_text("ab")
             self.assertEqual((taps, run.called), (["KEY_A", "KEY_B"], False))
             out.type_text("-a مرحبا")
-            self.assertEqual(run.call_args.args[0], ["wtype", "--", "-a مرحبا"])
+            self.assertEqual(run.call_args.args[0], ["wtype", "-s", "80", "--", "-a مرحبا"])
             self.assertEqual(len(taps), 2)
             run.side_effect = FileNotFoundError           # no wtype: type what we can
             out.type_text("aم")

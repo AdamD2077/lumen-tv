@@ -294,7 +294,9 @@ class Out:
         understand but Android may not. Never mixed, to keep the order."""
         if not all(ch in self.charmap for ch in text):
             try:
-                if subprocess.run(["wtype", "--", text], timeout=10,
+                # The pause lets the app take in wtype's key layout; without
+                # it the first character is sometimes lost.
+                if subprocess.run(["wtype", "-s", "80", "--", text], timeout=10,
                                   stdout=subprocess.DEVNULL,
                                   stderr=subprocess.DEVNULL).returncode == 0:
                     return

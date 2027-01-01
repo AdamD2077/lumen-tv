@@ -12,7 +12,9 @@ from gi.repository import GLib, Gtk  # noqa: E402
 
 from lumen import input as pad, osk  # noqa: E402
 
-TEXT = "-مرحبا بالعالم é ok؟"
+WHOLE = "-مرحبا بالعالم é ok؟"       # as sent from the phone
+LETTERS = "مرحباéسلام"              # one at a time, as the on-screen keyboard does
+TEXT = (WHOLE + LETTERS) * 3
 
 
 def activate(app):
@@ -25,8 +27,14 @@ def activate(app):
     out.charmap, out.tap = osk.CHARMAP, lambda *_: None
 
     def type_it():
-        threading.Thread(target=out.type_text, args=(TEXT,), daemon=True).start()
-        GLib.timeout_add_seconds(3, check)
+        def work():
+            for _ in range(3):
+                out.type_text(WHOLE)
+                for letter in LETTERS:
+                    out.type_text(letter)
+            GLib.timeout_add(1000, check)
+
+        threading.Thread(target=work, daemon=True).start()
         return False
 
     def check():
