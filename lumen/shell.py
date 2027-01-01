@@ -303,7 +303,10 @@ class Shell(Gtk.ApplicationWindow):
         GLib.timeout_add_seconds(30, self.update_network)
         self.watch_sway()
         self.connect("map", lambda _w: GLib.idle_add(self.apply_focus))
-        self.sway.setup_outputs(self.cfg["display_mode"])
+        # Set by lumen-session when the session keeps crashing.
+        safe = os.environ.get("LUMEN_SAFE") == "1"
+        if not safe:
+            self.sway.setup_outputs(self.cfg["display_mode"])
         self.apply_animations()
         # Look for an update shortly after start-up, without getting in the way.
         GLib.timeout_add_seconds(45, self.check_for_update)
@@ -317,7 +320,7 @@ class Shell(Gtk.ApplicationWindow):
         self.apps_stamp = catalog.installed_stamp()
         self.apps_timer = 0
         GLib.timeout_add_seconds(2, self.watch_config)
-        if self.cfg["android_autostart"] and catalog.android_state() == "ready":
+        if not safe and self.cfg["android_autostart"] and catalog.android_state() == "ready":
             run_async(lambda: catalog.android_helper("ensure"))
 
     # --- chrome -----------------------------------------------------------

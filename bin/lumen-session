@@ -19,4 +19,46 @@ if command -v cec-ctl >/dev/null 2>&1; then
     done
 fi
 
-exec sway -c "$LUMEN_HOME/config/sway.config" >"$log_dir/session.log" 2>&1
+# A crashed sway leaves its helpers running; without this they pile up, one set
+# per crash, until the system crawls.
+stop_helpers() {
+    pkill -u "$(id -u)" -f 'lumen-(input|shell|remote)|lumen\.(input|shell|remote)|udiskie --no-notify' || true
+}
+uptime_s() { cut -d. -f1 /proc/uptime; }     # unlike the clock, never jumps
+
+# getty starts us again after a crash. Count crashes in a row: after the first
+# one log in detail, after the third start in safe mode (the launcher then
+# leaves the display mode alone and does not start Android).
+count_file="$log_dir/crashes"
+crashes="$(cat "$count_file" 2>/dev/null)"
+case "$crashes" in ''|*[!0-9]*) crashes=0 ;; esac
+verbose=
+[ "$crashes" -ge 1 ] && verbose=-d
+[ "$crashes" -ge 3 ] && export LUMEN_SAFE=1
+
+stop_helpers
+started="$(uptime_s)"
+sway $verbose -c "$LUMEN_HOME/config/sway.config" >"$log_dir/session.log" 2>&1
+status=$?
+ran=$(( $(uptime_s) - started ))
+stop_helpers
+
+if [ "$status" = 0 ]; then
+    rm -f "$count_file"
+    exit 0
+fi
+# A session that lasted is not part of a crash loop.
+[ "$ran" -ge 120 ] && crashes=0
+echo $((crashes + 1)) >"$count_file"
+# session.log is overwritten by the next start, so keep the evidence.
+crash_log="$log_dir/crash.log"
+[ -f "$crash_log" ] && [ "$(wc -c <"$crash_log")" -gt 500000 ] && mv "$crash_log" "$crash_log.old"
+{
+    echo "=== $(date) sway exited with $status after ${ran}s (safe mode: ${LUMEN_SAFE:-0})"
+    tail -n 150 "$log_dir/session.log"
+    echo "--- kernel"
+    dmesg 2>&1 | tail -n 40
+} >>"$crash_log"
+sync
+[ "$crashes" -ge 3 ] && sleep 5      # do not spin if even safe mode fails
+exit "$status"
