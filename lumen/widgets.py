@@ -9,6 +9,7 @@ gi.require_version("Gtk", "4.0")
 from gi.repository import GLib, Gtk, Pango  # noqa: E402
 
 from .config import PKG_DATA  # noqa: E402
+from .i18n import tr  # noqa: E402
 
 # Layout is designed for a 1920x1080 canvas; sway scales it to the real screen.
 # 6 cards + 5 gaps + both side margins = 1920 exactly.
@@ -203,8 +204,8 @@ class ListPage(Gtk.Box):
         if items is not None:
             self.set_items(items)
 
-    def loading(self, text="Loading…"):
-        self.set_items([Item(text)])
+    def loading(self, text=""):
+        self.set_items([Item(text or tr("Loading…"))])
 
     def set_items(self, items):
         while child := self.body.get_first_child():
@@ -230,8 +231,8 @@ class PromptPage(ListPage):
         self.entry.nav_activate = self.submit
         self.on_submit = on_submit
         super().__init__(shell, title, lambda _p: [
-            Item("Done", icon="check", action=self.submit),
-            Item("Cancel", icon="close", action=shell.pop),
+            Item(tr("Done"), icon="check", action=self.submit),
+            Item(tr("Cancel"), icon="close", action=shell.pop),
         ], subtitle, glyph)
         self.entry.set_position(-1)
 

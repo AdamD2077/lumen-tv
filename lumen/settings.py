@@ -7,6 +7,8 @@ from pathlib import Path
 
 from . import __version__, config
 from . import apps as catalog
+from . import i18n
+from .i18n import tr
 from .widgets import Item, ListPage, PromptPage
 
 
@@ -33,33 +35,51 @@ def root_items(shell):
 
     def build(_page):
         return [
-            Item("Network", "Wi-Fi and connection status", "wifi",
-                 action=page("Network", lambda p: wifi_items(shell, p), "wifi")),
-            Item("Controllers & Bluetooth", "Pair a gamepad, remote or speaker", "bluetooth",
-                 action=page("Bluetooth", lambda p: bluetooth_items(shell, p), "bluetooth",
-                             "Put the controller in pairing mode, then scan.")),
-            Item("Sound", "Output and volume", "volume",
-                 action=page("Sound", lambda p: sound_items(shell, p), "volume")),
-            Item("Display", "Resolution", "display",
-                 action=page("Display", lambda p: display_items(shell, p), "display")),
-            Item("Android", "Apps, APK install, memory", "android",
+            Item(tr("Network"), tr("Wi-Fi and connection status"), "wifi",
+                 action=page(tr("Network"), lambda p: wifi_items(shell, p), "wifi")),
+            Item(tr("Controllers & Bluetooth"), tr("Pair a gamepad, remote or speaker"), "bluetooth",
+                 action=page(tr("Bluetooth"), lambda p: bluetooth_items(shell, p), "bluetooth",
+                             tr("Put the controller in pairing mode, then scan."))),
+            Item(tr("Sound"), tr("Output and volume"), "volume",
+                 action=page(tr("Sound"), lambda p: sound_items(shell, p), "volume")),
+            Item(tr("Display"), tr("Resolution"), "display",
+                 action=page(tr("Display"), lambda p: display_items(shell, p), "display")),
+            Item(tr("Android"), tr("Apps, APK install, memory"), "android",
                  action=lambda: shell.push(android_page(shell))),
-            Item("Web apps", "Add sites to the home screen", "globe",
-                 action=page("Web apps", lambda p: webapp_items(shell, p), "globe")),
-            Item("Remote access", "Control and manage this TV from a phone or computer",
-                 "display", "On" if shell.cfg["remote_access"] else "Off",
-                 action=page("Remote access", lambda p: remote_items(shell, p), "display",
-                             "Open the address in a web browser on the same network, "
-                             "then enter the PIN.")),
-            Item("System update", "Get the latest version of Lumen TV", "refresh",
-                 action=page("System update", lambda p: update_items(shell, p), "refresh",
-                             "Updates are downloaded from the Lumen TV project page.")),
-            Item("About", f"Lumen TV {__version__}", "info",
-                 action=page("About", lambda p: about_items(shell), "info")),
-            Item("Power", "Restart or shut down", "power",
-                 action=page("Power", lambda p: power_items(shell), "power")),
+            Item(tr("Web apps"), tr("Add sites to the home screen"), "globe",
+                 action=page(tr("Web apps"), lambda p: webapp_items(shell, p), "globe")),
+            Item(tr("Remote access"), tr("Control and manage this TV from a phone or computer"),
+                 "display", tr("On") if shell.cfg["remote_access"] else tr("Off"),
+                 action=page(tr("Remote access"), lambda p: remote_items(shell, p), "display",
+                             tr("Open the address in a web browser on the same network, "
+                             "then enter the PIN."))),
+            Item(tr("System update"), tr("Get the latest version of Lumen TV"), "refresh",
+                 action=page(tr("System update"), lambda p: update_items(shell, p), "refresh",
+                             tr("Updates are downloaded from the Lumen TV project page."))),
+            Item(tr("Language"), tr("The language of Lumen TV's own screens"), "globe",
+                 i18n.LANGUAGES.get(shell.cfg["language"], ""),
+                 action=page(tr("Language"), lambda p: language_items(shell), "globe")),
+            Item(tr("About"), f"Lumen TV {__version__}", "info",
+                 action=page(tr("About"), lambda p: about_items(shell), "info")),
+            Item(tr("Power"), tr("Restart or shut down"), "power",
+                 action=page(tr("Power"), lambda p: power_items(shell), "power")),
         ]
     return build
+
+
+def language_items(shell):
+    def choose(code):
+        if code == shell.cfg["language"]:
+            return shell.pop()
+        shell.cfg["language"] = code
+        config.save(shell.cfg)
+        i18n.use(code)
+        # Every screen is built with its text in it: start afresh.
+        shell.toast(tr("Restarting Lumen TV…"))
+        shell.restart_soon()
+
+    return [Item(name, icon="check" if code == shell.cfg["language"] else "globe",
+                 action=lambda c=code: choose(c)) for code, name in i18n.LANGUAGES.items()]
 
 
 # --- network ------------------------------------------------------------
@@ -71,8 +91,8 @@ def network_summary():
     for line in out.splitlines():
         kind, state, name = (split_terse(line) + ["", "", ""])[:3]
         if state == "connected" and kind in ("wifi", "ethernet"):
-            return "Wired" if kind == "ethernet" else name
-    return "Offline"
+            return tr("Wired") if kind == "ethernet" else name
+    return tr("Offline")
 
 
 def parse_wifi(out):
@@ -102,37 +122,38 @@ def wifi_items(shell, page):
             cmd += ["password", password]
 
         def done(result):
-            shell.toast(f"Connected to {net['ssid']}" if result[0]
-                        else f"Could not connect to {net['ssid']}")
+            shell.toast(tr("Connected to {name}", name=net['ssid']) if result[0]
+                        else tr("Could not connect to {name}", name=net['ssid']))
             shell.update_network()
             page.refresh()
 
-        shell.busy(f"Connecting to {net['ssid']}…", lambda: run(*cmd, timeout=45), done)
+        shell.busy(tr("Connecting to {name}…", name=net['ssid']), lambda: run(*cmd, timeout=45), done)
 
     def choose(net, saved):
         if net["active"]:
             return
         if net["secure"] and net["ssid"] not in saved:
             shell.push(PromptPage(shell, net["ssid"], lambda pw: connect(net, pw),
-                                  subtitle="Enter the Wi-Fi password", glyph="wifi"))
+                                  subtitle=tr("Enter the Wi-Fi password"), glyph="wifi"))
         else:
             connect(net)
 
     def show(result):
         if isinstance(result, Exception):
-            return page.set_items([Item("Could not read Wi-Fi networks")])
+            return page.set_items([Item(tr("Could not read Wi-Fi networks"))])
         nets, saved = result
-        items = [Item("Scan again", icon="refresh", action=page.refresh)]
+        items = [Item(tr("Scan again"), icon="refresh", action=page.refresh)]
         for net in nets:
-            detail = ("Secured" if net["secure"] else "Open") + f" · signal {net['signal']}%"
+            detail = (tr("Secured · signal {percent}%", percent=net["signal"]) if net["secure"]
+                      else tr("Open · signal {percent}%", percent=net["signal"]))
             items.append(Item(net["ssid"], detail, "wifi",
-                              "Connected" if net["active"] else "",
+                              tr("Connected") if net["active"] else "",
                               action=lambda n=net: choose(n, saved)))
         if not nets:
-            items.append(Item("No Wi-Fi networks found"))
+            items.append(Item(tr("No Wi-Fi networks found")))
         page.set_items(items)
 
-    page.loading("Looking for networks…")
+    page.loading(tr("Looking for networks…"))
     from .widgets import run_async
     run_async(load, show)
 
@@ -155,7 +176,7 @@ def bluetooth_items(shell, page):
 
     def scan():
         run("bluetoothctl", "power", "on")
-        shell.busy("Scanning for devices…",
+        shell.busy(tr("Scanning for devices…"),
                    lambda: run("bluetoothctl", "--timeout", "10", "scan", "on", timeout=20),
                    lambda _r: page.refresh())
 
@@ -171,19 +192,21 @@ def bluetooth_items(shell, page):
             return run("bluetoothctl", "connect", mac, timeout=40)[0]
 
         def done(ok):
-            verb = "Disconnected" if dev["connected"] else "Connected"
-            shell.toast(f"{verb}: {dev['name']}" if ok is True
-                        else f"Could not connect to {dev['name']}")
+            done_text = (tr("Disconnected: {name}", name=dev["name"]) if dev["connected"]
+                         else tr("Connected: {name}", name=dev["name"]))
+            shell.toast(done_text if ok is True
+                        else tr("Could not connect to {name}", name=dev['name']))
             page.refresh()
 
-        shell.busy(f"{'Disconnecting' if dev['connected'] else 'Connecting'} {dev['name']}…",
+        shell.busy(tr("Disconnecting {name}…", name=dev["name"]) if dev["connected"]
+                   else tr("Connecting to {name}…", name=dev["name"]),
                    work, done)
 
     def show(devices):
-        items = [Item("Scan for devices", "Takes about ten seconds", "refresh", action=scan)]
+        items = [Item(tr("Scan for devices"), tr("Takes about ten seconds"), "refresh", action=scan)]
         if isinstance(devices, list):
             for dev in devices:
-                state = "Connected" if dev["connected"] else "Paired" if dev["paired"] else ""
+                state = tr("Connected") if dev["connected"] else tr("Paired") if dev["paired"] else ""
                 items.append(Item(dev["name"], dev["mac"], "bluetooth", state,
                                   action=lambda d=dev: toggle(d)))
         page.set_items(items)
@@ -198,9 +221,9 @@ def bluetooth_items(shell, page):
 def sound_items(shell, page):
     from . import audio
     percent, muted = audio.volume()
-    level = "No sound device" if percent is None else "Muted" if muted else f"{percent}%"
+    level = tr("No sound device") if percent is None else tr("Muted") if muted else f"{percent}%"
     outputs = audio.outputs()
-    current = next((o["name"] for o in outputs if o["current"]), "None found")
+    current = next((o["name"] for o in outputs if o["current"]), tr("None found"))
 
     def do(action, *args):
         action(*args)
@@ -210,26 +233,26 @@ def sound_items(shell, page):
         def build(sub_page):
             def pick(output):
                 if audio.set_output(output["id"]):
-                    shell.toast(f"Sound now plays through {output['name']}")
+                    shell.toast(tr("Sound now plays through {name}", name=output['name']))
                 else:
-                    shell.toast("Could not switch the sound output")
+                    shell.toast(tr("Could not switch the sound output"))
                 shell.pop()
 
             found = audio.outputs()
-            return [Item(o["name"], icon="volume", value="Selected" if o["current"] else "",
+            return [Item(o["name"], icon="volume", value=tr("Selected") if o["current"] else "",
                          action=lambda o=o: pick(o)) for o in found] or [
-                Item("No sound outputs found", "Check that the TV or speaker is connected")]
+                Item(tr("No sound outputs found"), tr("Check that the TV or speaker is connected"))]
 
-        shell.push(ListPage(shell, "Sound output", build, glyph="volume",
-                            subtitle="Where sound plays: the TV over HDMI, the headphone "
-                                     "jack, or a Bluetooth speaker that is connected."))
+        shell.push(ListPage(shell, tr("Sound output"), build, glyph="volume",
+                            subtitle=tr("Where sound plays: the TV over HDMI, the headphone "
+                                     "jack, or a Bluetooth speaker that is connected.")))
 
     return [
-        Item("Output", "Where sound plays", "volume", current, action=choose_output),
-        Item("Volume up", icon="volume", value=level,
+        Item(tr("Output"), tr("Where sound plays"), "volume", current, action=choose_output),
+        Item(tr("Volume up"), icon="volume", value=level,
              action=lambda: do(audio.change_volume, 1)),
-        Item("Volume down", icon="volume", action=lambda: do(audio.change_volume, -1)),
-        Item("Mute", icon="volume", action=lambda: do(audio.toggle_mute)),
+        Item(tr("Volume down"), icon="volume", action=lambda: do(audio.change_volume, -1)),
+        Item(tr("Mute"), icon="volume", action=lambda: do(audio.toggle_mute)),
     ]
 
 
@@ -240,14 +263,14 @@ def display_items(shell, page):
 
     def describe(setting):
         if setting == "auto":
-            return "Automatic"
+            return tr("Automatic")
         if setting == "native":
-            return "Highest"
+            return tr("Highest")
         for out in outputs:
             for mode in out.get("modes", []):
                 if sw.mode_key(mode) == setting:
                     return sw.mode_label(mode)
-        return "Automatic"
+        return tr("Automatic")
 
     def choose(setting):
         previous = cfg["display_mode"]
@@ -261,11 +284,11 @@ def display_items(shell, page):
     def resolutions():
         def build(_p):
             current = cfg["display_mode"]
-            mark = lambda s: "Selected" if s == current else ""
+            mark = lambda s: tr("Selected") if s == current else ""
             items = [
-                Item("Automatic", "Up to 1080p. Smoothest on a Raspberry Pi", "display",
+                Item(tr("Automatic"), tr("Up to 1080p. Smoothest on a Raspberry Pi"), "display",
                      mark("auto"), action=lambda: choose("auto")),
-                Item("Highest", "The largest resolution the TV offers", "display",
+                Item(tr("Highest"), tr("The largest resolution the TV offers"), "display",
                      mark("native"), action=lambda: choose("native")),
             ]
             seen = set()
@@ -277,9 +300,9 @@ def display_items(shell, page):
                         items.append(Item(sw.mode_label(mode), value=mark(key),
                                           action=lambda k=key: choose(k)))
             return items
-        shell.push(ListPage(shell, "Resolution", build, glyph="display",
-                            subtitle="Higher resolutions are sharper but make the "
-                                     "interface and video work harder."))
+        shell.push(ListPage(shell, tr("Resolution"), build, glyph="display",
+                            subtitle=tr("Higher resolutions are sharper but make the "
+                                     "interface and video work harder.")))
 
     def toggle_animations():
         cfg["animations"] = not cfg["animations"]
@@ -288,15 +311,15 @@ def display_items(shell, page):
         page.refresh()
 
     items = [
-        Item("Resolution", "Screen resolution and refresh rate", "display",
+        Item(tr("Resolution"), tr("Screen resolution and refresh rate"), "display",
              describe(cfg["display_mode"]), action=resolutions),
-        Item("Animations", "Turn off if moving around feels slow", "refresh",
-             "On" if cfg["animations"] else "Off", action=toggle_animations),
+        Item(tr("Animations"), tr("Turn off if moving around feels slow"), "refresh",
+             tr("On") if cfg["animations"] else tr("Off"), action=toggle_animations),
     ]
     for out in outputs:
         mode = out["current_mode"]
         items.append(Item(out["name"], f"{out.get('make', '')} {out.get('model', '')}".strip(),
-                          value=f"Now: {sw.mode_label(mode)}"))
+                          value=tr("Now: {mode}", mode=sw.mode_label(mode))))
     return items
 
 
@@ -327,26 +350,35 @@ def confirm_display(shell, previous, seconds=15):
             shell.sway.setup_outputs(previous)
             if shell.page is page:
                 shell.pop()
-            shell.toast("Resolution restored")
+            shell.toast(tr("Resolution restored"))
         return False
 
-    page = ListPage(shell, "Keep this resolution?", lambda _p: [
-        Item("Keep", icon="check", action=lambda: finish(True)),
-        Item("Go back", "Return to the previous resolution", "close",
+    page = ListPage(shell, tr("Keep this resolution?"), lambda _p: [
+        Item(tr("Keep"), icon="check", action=lambda: finish(True)),
+        Item(tr("Go back"), tr("Return to the previous resolution"), "close",
              action=lambda: finish(False)),
-    ], subtitle=f"If you do nothing, the previous resolution returns in {seconds} seconds.",
+    ], subtitle=tr("If you do nothing, the previous resolution returns in {seconds} seconds.", seconds=seconds),
         glyph="display")
     page.on_close = lambda: finish(False)        # Back means "go back"
     state["timer"] = GLib.timeout_add_seconds(seconds, timeout)
     shell.push(page)
 
 
+def exit_to_console(shell):
+    # Tells lumen-session to give a shell instead of starting over.
+    try:
+        Path(os.environ.get("XDG_RUNTIME_DIR") or "/tmp", "lumen-exit").touch()
+    except OSError:
+        pass
+    shell.sway.command("exit")
+
+
 def power_items(shell):
     return [
-        Item("Restart", icon="refresh", action=lambda: run("systemctl", "reboot")),
-        Item("Shut down", icon="power", action=lambda: run("systemctl", "poweroff")),
-        Item("Exit to console", "Leave Lumen TV; log in again to come back", "close",
-             action=lambda: shell.sway.command("exit")),
+        Item(tr("Restart"), icon="refresh", action=lambda: run("systemctl", "reboot")),
+        Item(tr("Shut down"), icon="power", action=lambda: run("systemctl", "poweroff")),
+        Item(tr("Exit to console"), tr("Leave Lumen TV; type exit to come back"), "close",
+             action=lambda: exit_to_console(shell)),
     ]
 
 
@@ -362,11 +394,11 @@ def about_items(shell=None):
     os_name = re.search(r'PRETTY_NAME="(.*)"', read("/etc/os-release"))
     return [
         Item("Lumen TV", value=__version__),
-        Item("Device", value=read("/proc/device-tree/model") or "Unknown"),
-        Item("Memory", value=f"{int(mem.group(1)) / 1048576:.1f} GB" if mem else "Unknown"),
-        Item("System", value=os_name.group(1) if os_name else "Unknown"),
-        Item("Graphics", value=shell.graphics() if shell else "Unknown"),
-        Item("IP address", value=ips.split()[0] if ips.split() else "Not connected"),
+        Item(tr("Device"), value=read("/proc/device-tree/model") or tr("Unknown")),
+        Item(tr("Memory"), value=f"{int(mem.group(1)) / 1048576:.1f} GB" if mem else tr("Unknown")),
+        Item(tr("System"), value=os_name.group(1) if os_name else tr("Unknown")),
+        Item(tr("Graphics"), value=shell.graphics() if shell else tr("Unknown")),
+        Item(tr("IP address"), value=ips.split()[0] if ips.split() else tr("Not connected")),
     ]
 
 
@@ -381,24 +413,24 @@ def remote_items(shell, page):
         config.save(shell.cfg)
         page.refresh()
 
-    items = [Item("Remote access", "Anyone on your network who knows the PIN can control "
-                  "this TV", "display", "On" if enabled else "Off", action=toggle)]
+    items = [Item(tr("Remote access"), tr("Anyone on your network who knows the PIN can control "
+                  "this TV"), "display", tr("On") if enabled else tr("Off"), action=toggle)]
     if enabled:
         auth = remote.Auth()
         _, ips = run("hostname", "-I", timeout=5)
         port = shell.cfg.get("remote_port") or remote.DEFAULT_PORT
-        address = f"http://{ips.split()[0]}:{port}" if ips.split() else "Not connected"
+        address = f"http://{ips.split()[0]}:{port}" if ips.split() else tr("Not connected")
 
         def new_pin():
             auth.new_pin()
-            shell.toast("New PIN set. Paired devices must pair again.")
+            shell.toast(tr("New PIN set. Paired devices must pair again."))
             page.refresh()
 
         items += [
-            Item("Address", "Type this into a browser on your phone or computer",
+            Item(tr("Address"), tr("Type this into a browser on your phone or computer"),
                  "globe", address),
-            Item("PIN", icon="check", value=" ".join(auth.pin)),
-            Item("Change PIN", "Also signs out every paired device", "refresh",
+            Item(tr("PIN"), icon="check", value=" ".join(auth.pin)),
+            Item(tr("Change PIN"), tr("Also signs out every paired device"), "refresh",
                  action=new_pin),
         ]
     return items
@@ -441,34 +473,74 @@ def update_items(shell, page):
 
         def done(result):
             if getattr(result, "returncode", 1) == 0:
-                shell.toast("Update installed. Restarting Lumen TV…")
+                shell.toast(tr("Update installed. Restarting Lumen TV…"))
                 shell.restart_soon()
             else:
                 lines = (getattr(result, "stderr", "") or "").strip().splitlines()
-                shell.toast(lines[-1] if lines else "The update could not be installed")
+                shell.toast(tr(lines[-1]) if lines else tr("The update could not be installed"))
                 page.refresh()
 
-        shell.busy("Updating Lumen TV…", work, done,
-                   hint="This can take a few minutes. Please keep the device powered on.")
+        shell.busy(tr("Updating Lumen TV…"), work, done,
+                   hint=tr("This can take a few minutes. Please keep the device powered on."))
+
+    def system():
+        def work():
+            return run("sudo", "-n", str(config.ROOT / "bin/lumen-update"), "system",
+                       timeout=3600)[0]
+
+        def done(ok):
+            if ok is not True:
+                shell.toast(tr("The system updates could not be installed"))
+            elif os.path.exists("/run/reboot-required"):
+                shell.toast(tr("System updated. Restart to finish."))
+            else:
+                shell.toast(tr("System packages are up to date"))
+
+        shell.busy(tr("Updating the system…"), work, done,
+                   hint=tr("This can take a long time. Please keep the device powered on."))
+
+    def rollback():
+        def work():
+            return run("sudo", "-n", str(config.ROOT / "bin/lumen-update"), "rollback",
+                       timeout=60)[0]
+
+        def done(ok):       # on success the launcher has been restarted by now
+            if ok is not True:
+                shell.toast(tr("The previous version could not be restored"))
+
+        shell.busy(tr("Going back to the previous version…"), work, done)
+
+    def confirm_rollback():
+        shell.push(ListPage(shell, tr("Previous version"), lambda _p: [
+            Item(tr("Cancel"), icon="close", action=shell.pop),
+            Item(tr("Go back to the previous version"), icon="refresh", action=rollback),
+        ], subtitle=tr("Undoes the last Lumen TV update. Your settings and apps are kept."),
+            glyph="refresh"))
 
     def show(status):
         if isinstance(status, Exception):
             status = ("unknown", "", "Could not check for updates")
         installed, latest, error = status
-        current = Item("Installed version", value=f"{__version__} ({installed[:7]})")
-        check = Item("Check again", icon="refresh", action=page.refresh)
+        current = Item(tr("Installed version"), value=f"{__version__} ({installed[:7]})")
+        check = Item(tr("Check again"), icon="refresh", action=page.refresh)
         if error:
-            items = [Item(error, "Check the network connection and try again", "close"),
+            items = [Item(tr(error), tr("Check the network connection and try again"), "close"),
                      check, current]
         elif update_available(installed, latest):
-            items = [Item("Update now", f"A new version is available ({latest[:7]})",
+            items = [Item(tr("Update now"), tr("A new version is available ({latest})", latest=latest[:7]),
                           "check", action=apply), check, current]
         else:
-            items = [Item("Lumen TV is up to date", icon="check"), check, current]
+            items = [Item(tr("Lumen TV is up to date"), icon="check"), check, current]
+        items.append(Item(tr("Update system packages"), tr("The browser and the system itself. "
+                          "Also happens daily by itself"), "refresh",
+                          action=system))
+        if os.path.isdir(f"{config.ROOT}.old"):
+            items.append(Item(tr("Previous version"), tr("Undo the last Lumen TV update"),
+                              "close", action=confirm_rollback))
         shell.set_update_ready(not error and update_available(installed, latest))
         page.set_items(items)
 
-    page.loading("Checking for updates…")
+    page.loading(tr("Checking for updates…"))
     from .widgets import run_async
     run_async(update_status, show)
 
@@ -479,25 +551,32 @@ def webapp_items(shell, page):
     def add():
         def with_name(name):
             def with_url(url):
+                if not catalog.is_web_url(catalog.normalize_url(url)):
+                    # Ask again rather than adding a tile that cannot open.
+                    shell.toast(tr("That is not a web address"))
+                    return ask_url(url)
                 catalog.add_web_app(shell.cfg, name, url)
                 shell.save()
-                shell.toast(f"{name} added to the home screen")
-            shell.push(PromptPage(shell, "Address", with_url, glyph="globe",
-                                  subtitle=f"The web address of {name}",
-                                  initial="https://"))
-        shell.push(PromptPage(shell, "Name", with_name, glyph="globe",
-                              subtitle="What should the app be called?"))
+                shell.toast(tr("{name} added to the home screen", name=name))
+
+            def ask_url(text):
+                shell.push(PromptPage(shell, tr("Address"), with_url, glyph="globe",
+                                      subtitle=tr("The web address of {name}", name=name),
+                                      initial=text))
+            ask_url("https://")
+        shell.push(PromptPage(shell, tr("Name"), with_name, glyph="globe",
+                              subtitle=tr("What should the app be called?")))
 
     def restore():
         have = {w["id"] for w in shell.cfg["web_apps"]}
         shell.cfg["web_apps"] += [w for w in config.DEFAULT_WEB_APPS if w["id"] not in have]
         shell.cfg["hidden"] = []
         shell.save()
-        shell.toast("Default apps restored")
+        shell.toast(tr("Default apps restored"))
 
     return [
-        Item("Add a web app", "Any site becomes a full-screen app", "plus", action=add),
-        Item("Restore default and hidden apps", icon="refresh", action=restore),
+        Item(tr("Add a web app"), tr("Any site becomes a full-screen app"), "plus", action=add),
+        Item(tr("Restore default and hidden apps"), icon="refresh", action=restore),
     ]
 
 
@@ -513,13 +592,13 @@ def webapp_edit_page(shell, app_id):
         if catalog.edit_web_app(shell.cfg, app_id, **fields):
             shell.save()
         else:
-            shell.toast("That is not a usable value")
+            shell.toast(tr("That is not a usable value"))
         page.refresh()
 
     def build(page):
         web = entry()
         if web is None:
-            return [Item("This web app no longer exists")]
+            return [Item(tr("This web app no longer exists"))]
         zoom = web.get("zoom") or 1
         tv = bool(web.get("user_agent"))
 
@@ -528,27 +607,27 @@ def webapp_edit_page(shell, app_id):
             change(page, zoom=later[0] if later else ZOOM_STEPS[0])
 
         return [
-            Item("Name", icon="info", value=web.get("name", ""),
+            Item(tr("Name"), icon="info", value=web.get("name", ""),
                  action=lambda: shell.push(PromptPage(
-                     shell, "Name", lambda text: change(page, name=text),
+                     shell, tr("Name"), lambda text: change(page, name=text),
                      initial=web.get("name", ""), glyph="globe",
-                     subtitle="What the app is called on the home screen"))),
-            Item("Address", icon="globe", value=web.get("url", ""),
+                     subtitle=tr("What the app is called on the home screen")))),
+            Item(tr("Address"), icon="globe", value=web.get("url", ""),
                  action=lambda: shell.push(PromptPage(
-                     shell, "Address", lambda text: change(page, url=text),
+                     shell, tr("Address"), lambda text: change(page, url=text),
                      initial=web.get("url", ""), glyph="globe",
-                     subtitle="The web address this app opens"))),
-            Item("TV interface", "Ask the site for its TV version, where it has one "
-                 "(YouTube does)", "display", "On" if tv else "Off",
+                     subtitle=tr("The web address this app opens")))),
+            Item(tr("TV interface"), tr("Ask the site for its TV version, where it has one "
+                 "(YouTube does)"), "display", tr("On") if tv else tr("Off"),
                  action=lambda: change(page, tv=not tv)),
-            Item("Zoom", "Make the site larger for viewing from the sofa", "search",
+            Item(tr("Zoom"), tr("Make the site larger for viewing from the sofa"), "search",
                  f"{round(zoom * 100)}%", action=next_zoom),
         ]
 
     web = entry()
-    return ListPage(shell, "Edit", build, glyph="globe",
-                    subtitle=(web or {}).get("name", "") + ". Changes apply the next time "
-                             "the app is opened.")
+    return ListPage(shell, tr("Edit"), build, glyph="globe",
+                    subtitle=tr("{name}. Changes apply the next time the app is opened.",
+                                name=(web or {}).get("name", "")))
 
 
 # --- android ------------------------------------------------------------
@@ -577,48 +656,48 @@ def storage_roots():
 
 
 def android_page(shell):
-    return ListPage(shell, "Android", lambda p: android_items(shell, p), glyph="android",
-                    subtitle="Android apps run in a container (Waydroid) next to Lumen TV.")
+    return ListPage(shell, tr("Android"), lambda p: android_items(shell, p), glyph="android",
+                    subtitle=tr("Android apps run in a container (Waydroid) next to Lumen TV."))
 
 
 def android_items(shell, page):
     state = catalog.android_state()
     if state == "missing":
-        return [Item("Android support is not installed",
-                     "Run the Lumen TV installer without --no-android")]
+        return [Item(tr("Android support is not installed"),
+                     tr("Run the Lumen TV installer without --no-android"))]
 
     def helper(text, *args, hint="", then=None):
         def done(result):
             ok = getattr(result, "returncode", 1) == 0
             lines = (getattr(result, "stderr", "") or "").strip().splitlines()
-            shell.toast("Done" if ok else (lines[-1] if lines else "That did not work"))
+            shell.toast(tr("Done") if ok else (tr(lines[-1]) if lines else tr("That did not work")))
             page.refresh()
             if ok and then:
                 then()
         shell.busy(text, lambda: catalog.android_helper(*args), done, hint=hint)
 
     if state == "uninitialized":
-        hint = "Downloads about 1 GB. Please keep the device powered on."
+        hint = tr("Downloads about 1 GB. Please keep the device powered on.")
         return [
-            Item("Set up Android", "Download the Android system image", "android",
-                 action=lambda: helper("Downloading Android…", "setup", hint=hint)),
-            Item("Set up Android with Google apps", "Includes the Play Store; "
-                 "the device must be registered with Google before sign-in works", "android",
-                 action=lambda: helper("Downloading Android…", "setup", "--gapps", hint=hint)),
+            Item(tr("Set up Android"), tr("Download the Android system image"), "android",
+                 action=lambda: helper(tr("Downloading Android…"), "setup", hint=hint)),
+            Item(tr("Set up Android with Google apps"), tr("Includes the Play Store; "
+                 "the device must be registered with Google before sign-in works"), "android",
+                 action=lambda: helper(tr("Downloading Android…"), "setup", "--gapps", hint=hint)),
         ]
 
     def install_apk():
         def build(_p):
             apks = find_files(storage_roots(), {".apk"})
             if not apks:
-                return [Item("No APK files found",
-                             "Copy .apk files to a USB drive or the home folder")]
+                return [Item(tr("No APK files found"),
+                             tr("Copy .apk files to a USB drive or the home folder"))]
             return [Item(a.name, str(a.parent), "file",
-                         action=lambda a=a: helper(f"Installing {a.name}…", "install", str(a),
+                         action=lambda a=a: helper(tr("Installing {name}…", name=a.name), "install", str(a),
                                                    then=shell.reload_apps))
                     for a in apks]
-        shell.push(ListPage(shell, "Install APK", build, glyph="android",
-                            subtitle="APK files on this device and on USB drives."))
+        shell.push(ListPage(shell, tr("Install APK"), build, glyph="android",
+                            subtitle=tr("APK files on this device and on USB drives.")))
 
     def toggle_autostart():
         shell.cfg["android_autostart"] = not shell.cfg["android_autostart"]
@@ -626,15 +705,15 @@ def android_items(shell, page):
         page.refresh()
 
     return android_store_items(shell, page) + [
-        Item("Open Android home screen", icon="android",
+        Item(tr("Open Android home screen"), icon="android",
              action=lambda: shell.open_android()),
-        Item("Install an APK", "From a USB drive or the home folder", "plus",
+        Item(tr("Install an APK"), tr("From a USB drive or the home folder"), "plus",
              action=install_apk),
-        Item("Start Android at boot", "Apps open instantly, at the cost of memory",
-             "refresh", "On" if shell.cfg["android_autostart"] else "Off",
+        Item(tr("Start Android at boot"), tr("Apps open instantly, at the cost of memory"),
+             "refresh", tr("On") if shell.cfg["android_autostart"] else tr("Off"),
              action=toggle_autostart),
-        Item("Stop Android", "Frees memory until the next Android app is opened", "power",
-             action=lambda: helper("Stopping Android…", "stop")),
+        Item(tr("Stop Android"), tr("Frees memory until the next Android app is opened"), "power",
+             action=lambda: helper(tr("Stopping Android…"), "stop")),
     ]
 
 
@@ -653,32 +732,35 @@ def android_store_items(shell, page):
 
         def work(report, package=package):
             path = store.download_android_store(
-                package, report=lambda fraction, _t=None: report(fraction, "Downloading"))
-            report(None, "Installing in Android…")
-            return catalog.android_helper("install", str(path))
+                package, report=lambda fraction, _t=None: report(fraction, tr("Downloading")))
+            report(None, tr("Installing in Android…"))
+            try:
+                return catalog.android_helper("install", str(path))
+            finally:
+                path.unlink(missing_ok=True)        # Android keeps its own copy
 
         def done(result, name=name):
             if getattr(result, "returncode", 1) == 0:
-                shell.toast(f"{name} installed. It is on the home screen.")
+                shell.toast(tr("{name} installed. It is on the home screen.", name=name))
                 shell.reload_apps()
             elif isinstance(result, Exception):
-                shell.toast(str(result) or f"{name} could not be downloaded")
+                shell.toast(tr(str(result)) or tr("{name} could not be downloaded", name=name))
             else:
                 lines = (getattr(result, "stderr", "") or "").strip().splitlines()
-                shell.toast(lines[-1] if lines else f"{name} could not be installed")
+                shell.toast(tr(lines[-1]) if lines else tr("{name} could not be installed", name=name))
             page.refresh()
 
-        items.append(Item(f"Install {name}", about, "android",
+        items.append(Item(tr("Install {name}", name=name), tr(about), "android",
                           action=lambda w=work, d=done, n=name: shell.busy(
-                              f"Installing {n}…", w, d, progress=True,
-                              hint="Connecting to f-droid.org…")))
+                              tr("Installing {name}…", name=n), w, d, progress=True,
+                              hint=tr("Connecting to f-droid.org…"))))
     return items
 
 
 def store_page(shell):
-    return ListPage(shell, "Store", lambda p: store_items(shell, p), glyph="store",
-                    subtitle="Linux apps from Flathub. Only apps built for this "
-                             "device are shown.")
+    return ListPage(shell, tr("Store"), lambda p: store_items(shell, p), glyph="store",
+                    subtitle=tr("Linux apps from Flathub. Only apps built for this "
+                             "device are shown."))
 
 
 def store_items(shell, page):
@@ -686,35 +768,35 @@ def store_items(shell, page):
     from .widgets import run_async
     head = []
     if store.flatpak_available():
-        head.append(Item("Search Flathub", "Find an app by name", "search",
+        head.append(Item(tr("Search Flathub"), tr("Find an app by name"), "search",
                          action=lambda: shell.push(PromptPage(
-                             shell, "Search", lambda q: shell.push(store_results(shell, q)),
-                             subtitle="Search Flathub for apps", glyph="search"))))
+                             shell, tr("Search"), lambda q: shell.push(store_results(shell, q)),
+                             subtitle=tr("Search Flathub for apps"), glyph="search"))))
     else:
-        head.append(Item("Flatpak is not installed",
-                         "Run Settings › System update to add app store support", "close"))
+        head.append(Item(tr("Flatpak is not installed"),
+                         tr("Run Settings › System update to add app store support"), "close"))
     head += android_store_items(shell, page)
     if catalog.android_state() != "ready":
-        head.append(Item("Android app stores", "Set up Android first to add F-Droid or "
-                         "Aurora Store", "android",
+        head.append(Item(tr("Android app stores"), tr("Set up Android first to add F-Droid or "
+                         "Aurora Store"), "android",
                          action=lambda: shell.push(android_page(shell))))
     if not store.flatpak_available():
         return head
 
     def show(result):
         if isinstance(result, Exception):
-            return page.set_items(head + [Item("Flathub could not be reached",
-                                               "Check the network connection", "close")])
+            return page.set_items(head + [Item(tr("Flathub could not be reached"),
+                                               tr("Check the network connection"), "close")])
         apps, have = result
         page.set_items(head + [store_row(shell, a, have) for a in apps])
 
-    page.set_items(head + [Item("Loading popular apps…")])
+    page.set_items(head + [Item(tr("Loading popular apps…"))])
     run_async(lambda: (store.search("", 30), store.installed()), show)
 
 
 def store_row(shell, app, have):
     return Item(app["name"], app["summary"], "store",
-                "Installed" if app["id"] in have else "",
+                tr("Installed") if app["id"] in have else "",
                 action=lambda: shell.push(store_app_page(shell, app)))
 
 
@@ -725,16 +807,16 @@ def store_results(shell, query):
     def build(page):
         def show(result):
             if isinstance(result, Exception):
-                return page.set_items([Item("Flathub could not be reached",
-                                            "Check the network connection", "close")])
+                return page.set_items([Item(tr("Flathub could not be reached"),
+                                            tr("Check the network connection"), "close")])
             apps, have = result
             page.set_items([store_row(shell, a, have) for a in apps]
-                           or [Item("No apps found", "Try a different word")])
+                           or [Item(tr("No apps found"), tr("Try a different word"))])
 
-        page.loading("Searching…")
+        page.loading(tr("Searching…"))
         run_async(lambda: (store.search(query, 40), store.installed()), show)
 
-    return ListPage(shell, f"“{query}”", build, subtitle="Results from Flathub",
+    return ListPage(shell, f"“{query}”", build, subtitle=tr("Results from Flathub"),
                     glyph="search")
 
 
@@ -744,21 +826,23 @@ def store_app_page(shell, app):
     def build(page):
         installed = app["id"] in store.installed()
 
-        def finish(result, verb):
-            ok, message = result if isinstance(result, tuple) else (False, "That did not work")
-            shell.toast(f"{app['name']} {verb}" if ok else message)
+        def finish(result, text):
+            ok, message = result if isinstance(result, tuple) else (
+                False, tr("That did not work"))
+            shell.toast(text if ok else tr(message))
             shell.reload_apps()
             page.refresh()
 
         def install():
-            shell.busy(f"Installing {app['name']}…",
+            shell.busy(tr("Installing {name}…", name=app['name']),
                        lambda report: store.install(app["id"], report),
-                       lambda r: finish(r, "installed. It is on the home screen."),
-                       hint="Preparing…", progress=True)
+                       lambda r: finish(r, tr("{name} installed. It is on the home screen.",
+                                           name=app["name"])),
+                       hint=tr("Preparing…"), progress=True)
 
         def remove():
-            shell.busy(f"Removing {app['name']}…", lambda: store.uninstall(app["id"]),
-                       lambda r: finish(r, "removed"))
+            shell.busy(tr("Removing {name}…", name=app['name']), lambda: store.uninstall(app["id"]),
+                       lambda r: finish(r, tr("{name} removed", name=app["name"])))
 
         def open_it():
             found = next((a for a in shell.apps if a.id == f"flatpak:{app['id']}"), None)
@@ -766,9 +850,9 @@ def store_app_page(shell, app):
                 shell.open_app(found)
 
         if installed:
-            return [Item("Open", icon="check", action=open_it),
-                    Item("Remove", "Uninstall this app", "trash", action=remove)]
-        return [Item("Install", app["id"], "plus", action=install)]
+            return [Item(tr("Open"), icon="check", action=open_it),
+                    Item(tr("Remove"), tr("Uninstall this app"), "trash", action=remove)]
+        return [Item(tr("Install"), app["id"], "plus", action=install)]
 
     return ListPage(shell, app["name"], build, subtitle=app["summary"], glyph="store")
 
@@ -784,7 +868,7 @@ def files_page(shell, folder=None):
     def build(_page):
         if folder is None:
             roots = storage_roots()
-            return [Item("Home" if r == Path.home() else r.name, str(r),
+            return [Item(tr("Home") if r == Path.home() else r.name, str(r),
                          "folder" if r == Path.home() else "usb",
                          action=lambda r=r: shell.push(files_page(shell, r)))
                     for r in roots]
@@ -792,7 +876,7 @@ def files_page(shell, folder=None):
             entries = sorted((e for e in folder.iterdir() if not e.name.startswith(".")),
                              key=lambda e: (not e.is_dir(), e.name.lower()))
         except OSError:
-            return [Item("This folder cannot be opened")]
+            return [Item(tr("This folder cannot be opened"))]
         items = []
         for entry in entries:
             ext = entry.suffix.lower()
@@ -804,12 +888,12 @@ def files_page(shell, folder=None):
             elif ext in catalog.MEDIA_EXT:
                 items.append(Item(entry.name, icon="film", action=lambda e=entry: open_file(e)))
             elif ext == ".apk":
-                items.append(Item(entry.name, "Android app package", "android",
+                items.append(Item(entry.name, tr("Android app package"), "android",
                                   action=lambda e=entry: open_file(e)))
-        return items or [Item("Nothing to play here")]
+        return items or [Item(tr("Nothing to play here"))]
 
-    title = "Files" if folder is None else folder.name or str(folder)
-    subtitle = ("Photos, videos and music. USB drives appear here when plugged in."
+    title = tr("Files") if folder is None else folder.name or str(folder)
+    subtitle = (tr("Photos, videos and music. USB drives appear here when plugged in.")
                 if folder is None else str(folder))
     return ListPage(shell, title, build, subtitle, "folder")
 
@@ -846,20 +930,20 @@ def app_menu_items(shell, app):
         shell.open_app(app)
 
     items = [
-        Item("Open", icon="check", action=open_it),
-        Item("Remove from favorites" if favorite else "Add to favorites", icon="star",
+        Item(tr("Open"), icon="check", action=open_it),
+        Item(tr("Remove from favorites") if favorite else tr("Add to favorites"), icon="star",
              action=toggle_favorite),
     ]
     if shell.launcher.is_running(app) and app.kind != "android":
-        items.append(Item("Close app", "It is still running in the background", "close",
+        items.append(Item(tr("Close app"), tr("It is still running in the background"), "close",
                           action=close))
     if app.kind == "web":
-        items.append(Item("Edit", "Name, address, TV interface and zoom", "settings",
+        items.append(Item(tr("Edit"), tr("Name, address, TV interface and zoom"), "settings",
                           action=lambda: shell.push(webapp_edit_page(shell, app.id))))
-        items.append(Item("Remove", "Delete this web app from Lumen TV", "trash",
+        items.append(Item(tr("Remove"), tr("Delete this web app from Lumen TV"), "trash",
                           action=remove))
     elif app.kind == "android":
-        items.append(Item("Hide", "Restore hidden apps from Settings › Web apps", "close",
+        items.append(Item(tr("Hide"), tr("Restore hidden apps from Settings › Web apps"), "close",
                           action=hide))
     elif app.kind == "flatpak":
         def uninstall():
@@ -867,12 +951,13 @@ def app_menu_items(shell, app):
 
             def done(result):
                 ok, message = result if isinstance(result, tuple) else (False, "")
-                shell.toast(f"{app.name} removed" if ok else message or "Could not remove it")
+                shell.toast(tr("{name} removed", name=app.name) if ok
+                            else tr(message) if message else tr("Could not remove it"))
                 shell.pop()
                 shell.reload_apps()
 
-            shell.busy(f"Removing {app.name}…", lambda: store.uninstall(app.package), done)
+            shell.busy(tr("Removing {name}…", name=app.name), lambda: store.uninstall(app.package), done)
 
-        items.append(Item("Uninstall", "Remove this app from the device", "trash",
+        items.append(Item(tr("Uninstall"), tr("Remove this app from the device"), "trash",
                           action=uninstall))
     return items

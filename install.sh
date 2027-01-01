@@ -42,6 +42,7 @@ say() { printf '\n\033[1m==> %s\033[0m\n' "$*"; }
 
 GETTY_DROPIN=/etc/systemd/system/getty@tty1.service.d/lumen-autologin.conf
 PROFILE_MARK="# lumen-tv session"
+APT_CONF=/etc/apt/apt.conf.d/52lumen-updates
 
 if [ "$UNINSTALL" = 1 ]; then
     say "Removing Lumen TV"
@@ -51,7 +52,8 @@ if [ "$UNINSTALL" = 1 ]; then
     for bin in "$DEST"/bin/*; do rm -f "/usr/local/bin/$(basename "$bin")"; done
     home="$(getent passwd "$TV_USER" | cut -d: -f6)"
     [ -n "$home" ] && [ -f "$home/.profile" ] && sed -i "/$PROFILE_MARK/d" "$home/.profile"
-    rm -rf "$DEST"
+    rm -rf "$DEST" "$DEST.new" "$DEST.old"
+    rm -f "$APT_CONF"
     systemctl daemon-reload
     echo "Done. Boot settings in $BOOT (psi=1, kernel=kernel8.img) were left in place."
     exit 0
@@ -71,12 +73,19 @@ esac
 # --- packages -------------------------------------------------------------
 say "Installing packages"
 export DEBIAN_FRONTEND=noninteractive
+# The daily update check may be running: stop it if it is only downloading
+# lists, and wait for it (below) if it is installing something.
+[ "$CHROOT" = 1 ] || systemctl stop apt-daily.service 2>/dev/null || true
+apt-get() { command apt-get -o DPkg::Lock::Timeout=600 "$@"; }
 apt-get update
 PACKAGES=(
     sway                                    # compositor
     python3 python3-gi python3-evdev        # launcher + input daemon
     gir1.2-gtk-4.0 gir1.2-gtk4layershell-1.0 libgtk4-layer-shell0 librsvg2-common
     fonts-inter fonts-noto-color-emoji
+    fonts-noto-core fonts-noto-cjk          # Arabic and others; Chinese, Japanese, Korean
+    wtype                                   # types what a US key layout cannot (Arabic)
+    unattended-upgrades                     # security and system updates
     mpv imv                                 # video and photo viewers
     pipewire pipewire-pulse wireplumber     # sound
     libspa-0.2-bluetooth                    # Bluetooth speakers and headphones
@@ -132,25 +141,45 @@ TV_HOME="$(getent passwd "$TV_USER" | cut -d: -f6)"
 
 # --- files ----------------------------------------------------------------
 say "Installing Lumen TV to $DEST"
-rm -rf "$DEST"
-mkdir -p "$DEST"
-cp -r "$SRC/lumen" "$SRC/bin" "$SRC/config" "$DEST/"
-find "$DEST" -name __pycache__ -prune -exec rm -rf {} +
+# Prepare the new version next to the installed one and check it, then swap the
+# two. Losing power at any point leaves a complete version in place.
+NEW="$DEST.new"
+OLD="$DEST.old"         # the previous version, for `lumen-update rollback`
+rm -rf "$NEW"
+mkdir -p "$NEW"
+cp -r "$SRC/lumen" "$SRC/bin" "$SRC/config" "$NEW/"
+find "$NEW" -name __pycache__ -prune -exec rm -rf {} +
 # Record which version this is, so the updater can tell when a newer one exists.
 if [ -e "$SRC/.git" ] && command -v git >/dev/null; then
-    git -c safe.directory='*' -C "$SRC" rev-parse HEAD > "$DEST/COMMIT" 2>/dev/null || rm -f "$DEST/COMMIT"
+    git -c safe.directory='*' -C "$SRC" rev-parse HEAD > "$NEW/COMMIT" 2>/dev/null || rm -f "$NEW/COMMIT"
 elif [ -f "$SRC/COMMIT" ]; then
-    cp "$SRC/COMMIT" "$DEST/COMMIT"
+    cp "$SRC/COMMIT" "$NEW/COMMIT"
 fi
 mkdir -p /etc/lumen
 [ -f /etc/lumen/update.conf ] || cp "$SRC/config/update.conf" /etc/lumen/update.conf
 echo "ANDROID=$ANDROID" > /etc/lumen/install.conf
 # The TV user must be able to read everything, whatever the source's
 # permissions were.
-chown -R root:root "$DEST"
-chmod -R u=rwX,go=rX "$DEST" /etc/lumen
-chmod 755 "$DEST"/bin/*
-chmod 755 "$DEST"/bin/*
+chown -R root:root "$NEW"
+chmod -R u=rwX,go=rX "$NEW" /etc/lumen
+chmod 755 "$NEW"/bin/*
+if ! PYTHONPATH="$NEW" PYTHONDONTWRITEBYTECODE=1 timeout 120 \
+        python3 -c 'import lumen.shell, lumen.input, lumen.osk_view, lumen.remote'; then
+    rm -rf "$NEW"
+    echo "The new version does not start on this system; nothing was changed." >&2
+    exit 1
+fi
+sync
+rm -rf "$OLD"
+if [ ! -e "$DEST" ]; then
+    mv "$NEW" "$DEST"
+elif mv --exchange -T "$NEW" "$DEST" 2>/dev/null; then    # atomic
+    mv "$NEW" "$OLD"
+else
+    mv "$DEST" "$OLD"
+    mv "$NEW" "$DEST"
+fi
+sync
 for bin in "$DEST"/bin/*; do
     ln -sf "$bin" "/usr/local/bin/$(basename "$bin")"
 done
@@ -160,12 +189,28 @@ echo 'KERNEL=="uinput", SUBSYSTEM=="misc", GROUP="input", MODE="0660", OPTIONS+=
     > /etc/udev/rules.d/70-lumen-uinput.rules
 echo uinput > /etc/modules-load.d/lumen.conf
 
-# The two root-only steps the launcher may run by itself: installing an
-# update and downloading the Android image.
-SUDO_CMDS="$DEST/bin/lumen-update apply"
+# The root-only steps the launcher may run by itself: installing an update,
+# going back to the previous version, updating the system's packages and
+# downloading the Android image.
+SUDO_CMDS="$DEST/bin/lumen-update apply, $DEST/bin/lumen-update rollback, $DEST/bin/lumen-update system"
 [ "$ANDROID" = 1 ] && SUDO_CMDS="$SUDO_CMDS, $DEST/bin/lumen-android-setup"
 echo "$TV_USER ALL=(root) NOPASSWD: $SUDO_CMDS" > /etc/sudoers.d/lumen
 chmod 440 /etc/sudoers.d/lumen
+
+# Keep the system itself up to date (the browser above all). Debian's own
+# configuration covers Debian's packages; add Raspberry Pi's. Waydroid is left
+# out on purpose: upgrading it undoes the network fix above, which only this
+# installer puts back. Nothing ever restarts the device by itself.
+cat > "$APT_CONF" <<'EOF'
+// Written by Lumen TV.
+APT::Periodic::Update-Package-Lists "1";
+APT::Periodic::Unattended-Upgrade "1";
+APT::Periodic::AutocleanInterval "7";
+Unattended-Upgrade::Origins-Pattern {
+    "origin=Raspberry Pi Foundation,codename=${distro_codename}";
+};
+Unattended-Upgrade::Automatic-Reboot "false";
+EOF
 
 # --- boot straight into the TV session ------------------------------------
 say "Configuring boot"

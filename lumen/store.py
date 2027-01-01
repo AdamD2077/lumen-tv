@@ -13,6 +13,8 @@ import urllib.error
 import urllib.request
 from pathlib import Path
 
+from .i18n import tr
+
 FLATHUB_REPO = "https://dl.flathub.org/repo/flathub.flatpakrepo"
 FLATHUB_SEARCH = "https://flathub.org/api/v2/search"
 FDROID_API = "https://f-droid.org/api/v1/packages/{}"
@@ -170,7 +172,7 @@ def install(app_id, report=None):
         state[0], fraction = flatpak_progress(text, state[0])
         if fraction is not None:
             step, steps, _ = state[0]
-            report(fraction, f"Part {step} of {steps}" if steps > 1 else None)
+            report(fraction, tr("Part {step} of {steps}", step=step, steps=steps) if steps > 1 else None)
 
     code, output = _run_in_terminal(
         ["flatpak", "install", "--user", "-y", "flathub", app_id], on_output, 3600)

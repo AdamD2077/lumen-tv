@@ -15,7 +15,8 @@ gi.require_version("Gdk", "4.0")
 from gi.repository import Gdk, Gio, GLib, Gtk  # noqa: E402
 
 from . import apps as catalog  # noqa: E402
-from . import config, ctl, settings  # noqa: E402
+from . import config, ctl, i18n, settings  # noqa: E402
+from .i18n import tr  # noqa: E402
 from .quick import QuickPanel  # noqa: E402
 from .splash import Splash  # noqa: E402
 from .sway import HOME_WS, Sway, read_message  # noqa: E402
@@ -65,11 +66,11 @@ class HomePage(Gtk.Box):
         by_id = {a.id: a for a in shell.apps}
         favorites = [by_id[i] for i in shell.cfg["favorites"] if i in by_id]
         groups = [
-            ("Favorites", favorites),
-            ("Apps", [a for a in shell.apps if a.kind == "flatpak"]),
-            ("Android apps", [a for a in shell.apps if a.kind == "android"]),
-            ("Web apps", [a for a in shell.apps if a.kind == "web"]),
-            ("This device", [a for a in shell.apps if a.kind == "system"]),
+            (tr("Favorites"), favorites),
+            (tr("Apps"), [a for a in shell.apps if a.kind == "flatpak"]),
+            (tr("Android apps"), [a for a in shell.apps if a.kind == "android"]),
+            (tr("Web apps"), [a for a in shell.apps if a.kind == "web"]),
+            (tr("This device"), [a for a in shell.apps if a.kind == "system"]),
         ]
         self.content.append(self.hero)
         self.rows = []
@@ -165,17 +166,17 @@ class AppsPage(GridPage):
     def build(self):
         apps = self.shell.apps
         self.fill([
-            ("Apps", [a for a in apps if a.kind == "flatpak"]),
-            ("Android apps", [a for a in apps if a.kind == "android"]),
-            ("Web apps", [a for a in apps if a.kind == "web"]),
-            ("This device", [a for a in apps if a.kind == "system"]),
+            (tr("Apps"), [a for a in apps if a.kind == "flatpak"]),
+            (tr("Android apps"), [a for a in apps if a.kind == "android"]),
+            (tr("Web apps"), [a for a in apps if a.kind == "web"]),
+            (tr("This device"), [a for a in apps if a.kind == "system"]),
         ])
 
 
 class SearchPage(GridPage):
     def __init__(self, shell):
         super().__init__(shell)
-        self.entry = Gtk.Entry(placeholder_text="Search apps and the web",
+        self.entry = Gtk.Entry(placeholder_text=tr("Search apps and the web"),
                                margin_start=SIDE, margin_end=SIDE, margin_top=24)
         self.entry.add_css_class("prompt")
         self.entry.nav_activate = self.submit
@@ -188,10 +189,10 @@ class SearchPage(GridPage):
         query = self.entry.get_text().strip()
         shell = self.shell
         matches = [a for a in shell.apps if query.lower() in a.name.lower()] if query else []
-        self.fill([("Apps", matches)])
+        self.fill([(tr("Apps"), matches)])
         self.web_row = None
         if query:
-            self.web_row = ListRow(Item(f"Search the web for “{query}”", icon="globe",
+            self.web_row = ListRow(Item(tr("Search the web for “{query}”", query=query), icon="globe",
                                         action=lambda: shell.web_search(query)), shell)
             self.web_row.set_margin_start(SIDE)
             self.web_row.set_margin_end(SIDE)
@@ -219,6 +220,7 @@ class Shell(Gtk.ApplicationWindow):
     def __init__(self, application, cfg=None, sway=None):
         super().__init__(application=application, title="Lumen TV")
         self.cfg = cfg if cfg is not None else config.load()
+        i18n.use(self.cfg.get("language"))      # before any screen is built
         self.sway = sway or Sway()
         self.launcher = catalog.Launcher(self.sway)
         self.apps = catalog.all_apps(self.cfg)
@@ -242,6 +244,7 @@ class Shell(Gtk.ApplicationWindow):
         # background glow < content < toast / busy overlays
         root = Gtk.Overlay()
         root.add_css_class("root")
+        root.add_css_class(f"lang-{self.cfg.get('language')}")
         self.glow = Gtk.Box()
         self.glow.add_css_class("glow")
         self.glow_class = None
@@ -282,7 +285,7 @@ class Shell(Gtk.ApplicationWindow):
 
         self.tab_pages = {
             "search": SearchPage(self), "home": HomePage(self), "apps": AppsPage(self),
-            "settings": ListPage(self, "Settings", settings.root_items(self), glyph="settings"),
+            "settings": ListPage(self, tr("Settings"), settings.root_items(self), glyph="settings"),
         }
         self.tab_pages["settings"].modal = False
         for name, page in self.tab_pages.items():
@@ -333,14 +336,14 @@ class Shell(Gtk.ApplicationWindow):
         for name, title, glyph in TABS:
             button = Gtk.Button(can_focus=False)
             button.add_css_class("tab")
-            button.set_child(icon(glyph, 26) if glyph else Gtk.Label(label=title))
+            button.set_child(icon(glyph, 26) if glyph else Gtk.Label(label=tr(title)))
             button.tab = name
             button.nav_activate = lambda: self.move(1, 0)
             button.connect("clicked", lambda b: self.click(b))
             self.tab_buttons.append(button)
             bar.append(button)
         bar.append(Gtk.Box(hexpand=True))
-        hint = Gtk.Label(label="Hold Start for quick settings")
+        hint = Gtk.Label(label=tr("Hold Start for quick settings"))
         hint.add_css_class("status")
         bar.append(hint)
         self.net_label = Gtk.Label()
@@ -448,7 +451,7 @@ class Shell(Gtk.ApplicationWindow):
             if isinstance(status, tuple) and not status[2] and settings.update_available(
                     status[0], status[1]):
                 self.set_update_ready(True)
-                self.toast("A Lumen TV update is available: Settings › System update")
+                self.toast(tr("A Lumen TV update is available: Settings › System update"))
 
         run_async(settings.update_status, done)
         return False
@@ -490,15 +493,15 @@ class Shell(Gtk.ApplicationWindow):
         renderer = self.get_renderer()
         name = type(renderer).__name__ if renderer else ""
         if "Cairo" in name:
-            return "Software (slow)"
+            return tr("Software (slow)")
         if "Vulkan" in name:
             return "GPU (Vulkan)"
-        return "GPU (OpenGL)" if name else "Unknown"
+        return "GPU (OpenGL)" if name else tr("Unknown")
 
     def set_update_ready(self, ready):
         """Mark the Settings tab while an update is waiting to be installed."""
         tab = next(b for b in self.tab_buttons if b.tab == "settings")
-        tab.get_child().set_label("Settings  •" if ready else "Settings")
+        tab.get_child().set_label(tr("Settings") + ("  •" if ready else ""))
 
     def restart_soon(self):
         """Quit after the toast is readable; the session starts the new version."""
@@ -849,7 +852,7 @@ class Shell(Gtk.ApplicationWindow):
         def started(error):
             if error:
                 self.splash.dismiss()
-                self.toast(error if isinstance(error, str) else f"Could not open {app.name}")
+                self.toast(tr(error) if isinstance(error, str) else tr("Could not open {name}", name=app.name))
             elif not self.sway.available:
                 self.splash.dismiss(900)     # development: no window event will come
 
@@ -868,10 +871,10 @@ class Shell(Gtk.ApplicationWindow):
                 self.launcher.show_android(package)
             else:
                 lines = (getattr(result, "stderr", "") or str(result)).strip().splitlines()
-                self.toast(lines[-1] if lines else "Android did not start")
+                self.toast(tr(lines[-1]) if lines else tr("Android did not start"))
 
-        self.busy("Starting Android…", lambda: catalog.android_helper("ensure"), done,
-                  hint="The first start after boot takes a little while")
+        self.busy(tr("Starting Android…"), lambda: catalog.android_helper("ensure"), done,
+                  hint=tr("The first start after boot takes a little while"))
 
     def web_search(self, query):
         url = self.cfg["search_url"].format(urllib.parse.quote_plus(query))
@@ -879,7 +882,7 @@ class Shell(Gtk.ApplicationWindow):
 
     def report(self, error):
         if error:
-            self.toast(error)
+            self.toast(tr(error))
 
     def app_menu(self, app):
         self.push(ListPage(self, app.name, lambda _p: settings.app_menu_items(self, app),

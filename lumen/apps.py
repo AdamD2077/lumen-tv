@@ -13,6 +13,7 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from . import config, icons
+from .i18n import tr
 from .sway import HOME_WS, Sway
 
 IMAGE_EXT = {".jpg", ".jpeg", ".png", ".webp", ".gif", ".bmp", ".svg", ".avif", ".heic"}
@@ -40,7 +41,7 @@ class App:
 
     @property
     def kind_label(self):
-        return {"web": "Web app", "android": "Android app", "flatpak": "App",
+        return {"web": tr("Web app"), "android": tr("Android app"), "flatpak": tr("App"),
                 "system": "Lumen TV"}[self.kind]
 
     @property
@@ -163,7 +164,7 @@ def web_apps(cfg):
         host = re.sub(r"^[a-z]+://(www\.)?", "", w["url"]).split("/")[0]
         app = App(
             id=w["id"], name=w.get("name", w["id"]), kind="web", url=w["url"],
-            desc=w.get("desc") or host,
+            desc=tr(w["desc"]) if w.get("desc") else host,
             user_agent=w.get("user_agent", ""), zoom=w.get("zoom", 0))
         # The site's own icon, once the launcher has fetched it (see icons.py).
         icon = icons.icon_path(app.css)
@@ -175,16 +176,16 @@ def web_apps(cfg):
 
 def system_apps():
     return [
-        App("browser", "Browser", "system", "#2563eb", icon="globe",
-            desc="Browse the web. Move the pointer with the right stick."),
-        App("files", "Files", "system", "#d97706", icon="folder",
-            desc="Photos, videos and music from this device or a USB drive."),
-        App("store", "Store", "system", "#7c3aed", icon="store",
-            desc="Find and install apps from Flathub, and Android app stores."),
-        App("android", "Android", "system", "#16a34a", icon="android",
-            desc="Open the Android home screen, install and manage apps."),
-        App("settings", "Settings", "system", "#475569", icon="settings",
-            desc="Network, controllers, sound, display and power."),
+        App("browser", tr("Browser"), "system", "#2563eb", icon="globe",
+            desc=tr("Browse the web. Move the pointer with the right stick.")),
+        App("files", tr("Files"), "system", "#d97706", icon="folder",
+            desc=tr("Photos, videos and music from this device or a USB drive.")),
+        App("store", tr("Store"), "system", "#7c3aed", icon="store",
+            desc=tr("Find and install apps from Flathub, and Android app stores.")),
+        App("android", tr("Android"), "system", "#16a34a", icon="android",
+            desc=tr("Open the Android home screen, install and manage apps.")),
+        App("settings", tr("Settings"), "system", "#475569", icon="settings",
+            desc=tr("Network, controllers, sound, display and power.")),
     ]
 
 
@@ -357,7 +358,7 @@ class Launcher:
             return None
         except OSError as e:
             self.sway.go_home()
-            return f"Could not start {cmd[0]}: {e.strerror}"
+            return tr("Could not start {name}: {reason}", name=cmd[0], reason=e.strerror)
 
     def _close_web(self, keep=None):
         # One browser at a time: Chromium is the heaviest thing on the system.
@@ -394,7 +395,7 @@ class Launcher:
         if not cmd:
             return "No viewer for this kind of file"
         if not shutil.which(cmd[0]):
-            return f"{cmd[0]} is not installed"
+            return tr("{name} is not installed", name=cmd[0])
         return self._spawn(cmd, "app-media",
                            env={"imv_config": str(config.ROOT / "config/imv.conf")})
 

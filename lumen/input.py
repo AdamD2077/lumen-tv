@@ -18,6 +18,7 @@ LB = shift, RB = symbols, Start = enter, L3 = move keyboard to the other edge.
 
 import os
 import socket
+import subprocess
 import time
 
 from .ctl import SOCKET_PATH
@@ -286,9 +287,22 @@ class Out:
         if shift:
             self.key("KEY_LEFTSHIFT", False)
 
-    def type_char(self, ch):
-        if ch in self.charmap:
-            self.tap(*self.charmap[ch])
+    def type_text(self, text):
+        """Type text into whatever has the keyboard. What a US keyboard has
+        goes through the virtual keyboard, which works everywhere. Anything
+        else (Arabic, accents) goes through wtype, which apps in the session
+        understand but Android may not. Never mixed, to keep the order."""
+        if not all(ch in self.charmap for ch in text):
+            try:
+                if subprocess.run(["wtype", "--", text], timeout=10,
+                                  stdout=subprocess.DEVNULL,
+                                  stderr=subprocess.DEVNULL).returncode == 0:
+                    return
+            except (OSError, subprocess.SubprocessError):
+                pass
+        for ch in text:
+            if ch in self.charmap:
+                self.tap(*self.charmap[ch])
 
     def move(self, dx, dy):
         if dx:
@@ -442,8 +456,7 @@ class Daemon:
             if line[4:] in self.out.key_names:
                 self.out.tap(line[4:])
         elif line.startswith("text "):
-            for ch in line[5:]:
-                self.out.type_char(ch)
+            self.out.type_text(line[5:])
         elif line == "osk show":
             self.osk.show()
         elif line == "osk hide":

@@ -36,6 +36,7 @@ verbose=
 [ "$crashes" -ge 1 ] && verbose=-d
 [ "$crashes" -ge 3 ] && export LUMEN_SAFE=1
 
+rm -f "${XDG_RUNTIME_DIR:-/tmp}/lumen-exit"
 stop_helpers
 started="$(uptime_s)"
 sway $verbose -c "$LUMEN_HOME/config/sway.config" >"$log_dir/session.log" 2>&1
@@ -45,6 +46,14 @@ stop_helpers
 
 if [ "$status" = 0 ]; then
     rm -f "$count_file"
+    # Settings > Power > Exit to console leaves this note. Without a shell here
+    # the automatic login would bring the launcher straight back.
+    leave="${XDG_RUNTIME_DIR:-/tmp}/lumen-exit"
+    if [ -e "$leave" ]; then
+        rm -f "$leave"
+        echo "Lumen TV is closed. Type 'exit' to start it again."
+        exec "${SHELL:-/bin/bash}" -i
+    fi
     exit 0
 fi
 # A session that lasted is not part of a crash loop.

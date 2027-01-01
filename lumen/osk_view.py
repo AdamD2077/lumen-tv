@@ -8,6 +8,7 @@ gi.require_version("Gtk", "4.0")
 gi.require_version("Gdk", "4.0")
 from gi.repository import Gdk, Gtk  # noqa: E402
 
+from . import config, i18n  # noqa: E402
 from .config import PKG_DATA  # noqa: E402
 from .osk import COLS, OskModel  # noqa: E402
 
@@ -41,9 +42,9 @@ class OskWindow(Gtk.Window):
         panel.add_css_class("panel")
         self.grid = Gtk.Grid(row_spacing=8, column_spacing=8, column_homogeneous=True)
         panel.append(self.grid)
-        hint = Gtk.Label(label=HINT)
-        hint.add_css_class("hint")
-        panel.append(hint)
+        self.hint = Gtk.Label(label=i18n.tr(HINT))
+        self.hint.add_css_class("hint")
+        panel.append(self.hint)
         self.set_child(panel)
         self.buttons = []
         self.layer = None
@@ -111,6 +112,9 @@ class OskController:
         return self.window.get_visible()
 
     def show(self):
+        # Another process changes the setting, so look each time.
+        i18n.use(config.load()["language"])
+        self.window.hint.set_label(i18n.tr(HINT))
         self.window.refresh()
         self.window.set_visible(True)
 
@@ -135,7 +139,7 @@ class OskController:
     def press(self):
         action, text = self.model.press()
         if action == "char":
-            self.out.type_char(text)
+            self.out.type_text(text)
         elif action == "done":
             self.hide()
         elif action in self.TAPS:

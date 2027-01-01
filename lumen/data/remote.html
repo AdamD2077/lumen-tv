@@ -192,6 +192,7 @@
       <h2>Maintenance</h2>
       <div class="stack">
         <button id="update">Update Lumen TV</button>
+        <button id="rollback">Previous version</button>
         <div class="row">
           <button class="danger" data-power="restart">Restart</button>
           <button class="danger" data-power="shutdown">Shut down</button>
@@ -390,6 +391,10 @@ $("apk-send").addEventListener("click", async () => {
     toast("Installing on the TV");
     refresh();
   } catch (err) { toast(err.message); }
+});
+$("rollback").addEventListener("click", () => {
+  if (confirm("Go back to the version before the last update?"))
+    act("/api/rollback", {}, "Going back. Lumen TV is restarting");
 });
 $("update").addEventListener("click", () => act("/api/update", {}, "Checking for updates"));
 document.querySelectorAll("[data-power]").forEach((button) => button.addEventListener("click", () => {
