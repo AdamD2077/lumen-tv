@@ -49,6 +49,7 @@ DEFAULTS = {
     "web_apps": DEFAULT_WEB_APPS,
     "display_mode": "auto",      # "auto" | "native" | "WIDTHxHEIGHT@mHz"
     "animations": True,
+    "language": "en",            # "en" | "ar" (see i18n.py)
     "android_autostart": False,
     "remote_access": False,
     "remote_port": 8080,

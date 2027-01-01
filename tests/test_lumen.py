@@ -187,10 +187,10 @@ class KeyboardTest(unittest.TestCase):
                 self.assertEqual(sum(k.span for k in row), osk.COLS, name)
 
     def test_every_character_can_be_typed(self):
-        for rows in osk.LAYERS.values():
+        for layer, rows in osk.LAYERS.items():
             for row in rows:
                 for key in row:
-                    if key.action == "char":
+                    if key.action == "char" and layer != "arabic":    # that one uses wtype
                         self.assertIn(key.label, osk.CHARMAP)
                         self.assertIn(key.label.upper(), osk.CHARMAP)
 
@@ -218,6 +218,37 @@ class KeyboardTest(unittest.TestCase):
         self.assertEqual(model.press(), ("char", "q"))    # shift lasts one letter
         model.toggle_layer()
         self.assertEqual(model.press(), ("char", "@"))
+
+    def test_arabic_layer(self):
+        typed = {k.label for row in osk.LAYERS["arabic"] for k in row if k.action == "char"}
+        self.assertLessEqual(set("ابتثجحخدذرزسشصضطظعغفقكلمنهويءآأؤإئةى"), typed)
+        model = osk.OskModel()
+        model.row, model.col = 4, 1
+        self.assertEqual(model.press(), ("language", ""))
+        self.assertEqual(model.layer, "arabic")
+        model.toggle_layer()                              # symbols, and back to Arabic
+        self.assertEqual(model.layer, "symbols")
+        model.toggle_layer()
+        self.assertEqual(model.layer, "arabic")
+        model.row, model.col = 4, 1
+        model.press()
+        self.assertEqual(model.layer, "letters")
+
+    def test_text_a_us_keyboard_lacks_goes_through_wtype_in_one_piece(self):
+        from unittest import mock
+        out = pad.Out.__new__(pad.Out)
+        out.charmap, taps = osk.CHARMAP, []
+        out.tap = lambda name, shift=False: taps.append(name)
+        with mock.patch("subprocess.run") as run:
+            run.return_value.returncode = 0
+            out.type_text("ab")
+            self.assertEqual((taps, run.called), (["KEY_A", "KEY_B"], False))
+            out.type_text("-a مرحبا")
+            self.assertEqual(run.call_args.args[0], ["wtype", "-s", "80", "--", "-a مرحبا"])
+            self.assertEqual(len(taps), 2)
+            run.side_effect = FileNotFoundError           # no wtype: type what we can
+            out.type_text("aم")
+            self.assertEqual(taps[2:], ["KEY_A"])
 
     def test_moving_wraps_and_tracks_columns(self):
         model = osk.OskModel()
@@ -728,6 +759,44 @@ class SettingsParsingTest(unittest.TestCase):
         self.assertTrue(nets[2]["secure"])
 
 
+class TranslationTest(unittest.TestCase):
+    PACKAGE = Path(__file__).parent.parent / "lumen"
+
+    def tearDown(self):
+        from lumen import i18n
+        i18n.use("en")
+
+    def test_every_marked_text_has_an_arabic_translation(self):
+        import ast
+        from lumen.i18n_ar import ARABIC
+        missing = set()
+        for path in self.PACKAGE.glob("*.py"):
+            for node in ast.walk(ast.parse(path.read_text())):
+                if (isinstance(node, ast.Call) and getattr(node.func, "id", "") == "tr"
+                        and isinstance(node.args[0], ast.Constant)
+                        and node.args[0].value not in ARABIC):
+                    missing.add(node.args[0].value)
+        missing |= {w["desc"] for w in config.DEFAULT_WEB_APPS} - set(ARABIC)
+        self.assertEqual(missing, set())
+
+    def test_placeholders_match(self):
+        import re
+        from lumen.i18n_ar import ARABIC
+        for english, arabic in ARABIC.items():
+            self.assertEqual(sorted(re.findall(r"{\w+}", english)),
+                             sorted(re.findall(r"{\w+}", arabic)), english)
+
+    def test_switching_language(self):
+        from lumen import i18n
+        self.assertEqual(i18n.tr("Install {name}", name="{x}"), "Install {x}")
+        i18n.use("ar")
+        self.assertEqual(i18n.tr("Settings"), "الإعدادات")
+        self.assertIn("VLC", i18n.tr("Install {name}", name="VLC"))
+        self.assertEqual(i18n.tr("Not a known {text}"), "Not a known {text}")
+        i18n.use("nope")
+        self.assertEqual(i18n.tr("Settings"), "Settings")
+
+
 class RemoteAuthTest(unittest.TestCase):
     def setUp(self):
         from lumen import remote
@@ -912,6 +981,69 @@ class RemoteApiTest(unittest.TestCase):
         self.assertFalse((self.device.downloads).exists())
 
 
+    def test_uploaded_apk_is_deleted_after_installing(self):
+        import io
+        import time
+        from unittest import mock
+        seen = []
+
+        def helper(_action, path):
+            seen.append((Path(path).read_bytes(), Path(path).name))
+            return mock.Mock(returncode=0)
+
+        with mock.patch.object(apps, "android_state", return_value="ready"), \
+                mock.patch.object(apps, "android_helper", side_effect=helper):
+            self.device.save_apk("../my app.apk", io.BytesIO(b"PK12"), 4)
+            deadline = time.monotonic() + 5
+            while self.device.job["running"] and time.monotonic() < deadline:
+                time.sleep(0.01)
+            self.assertEqual(seen[0][0], b"PK12")
+            self.assertTrue(seen[0][1].endswith("-my_app.apk"))
+            self.assertEqual(list(self.device.downloads.iterdir()), [])
+            with self.assertRaises(self.remote.ApiError):           # connection lost halfway
+                self.device.save_apk("a.apk", io.BytesIO(b"PK"), 4)
+        self.assertEqual(list(self.device.downloads.iterdir()), [])
+
+
+class SessionTest(unittest.TestCase):
+    """Runs the real lumen-session script with a stand-in for sway."""
+
+    def setUp(self):
+        self.tmp = Path(tempfile.mkdtemp())
+        self.bin = self.tmp / "bin"
+        self.bin.mkdir()
+        for name, body in (("sway", 'echo "args: $* safe=${LUMEN_SAFE:-0}"\n'
+                                    '[ -z "$LEAVE" ] || touch "$XDG_RUNTIME_DIR/lumen-exit"\n'
+                                    'exit ${SWAY_EXIT:-0}'),
+                           # Never touch this computer's own processes or devices.
+                           ("pkill", "exit 1"), ("cec-ctl", "exit 0"), ("sleep", "exit 0"),
+                           ("sync", "exit 0"), ("console", "echo CONSOLE")):
+            (self.bin / name).write_text(f"#!/bin/sh\n{body}\n")
+            (self.bin / name).chmod(0o755)
+
+    def run_session(self, **env):
+        import subprocess
+        script = Path(__file__).parent.parent / "bin/lumen-session"
+        return subprocess.run(["sh", str(script)], capture_output=True, text=True, env={
+            **os.environ, "LUMEN_HOME": str(self.tmp), "XDG_CACHE_HOME": str(self.tmp),
+            "XDG_RUNTIME_DIR": str(self.tmp), "SHELL": str(self.bin / "console"),
+            "PATH": f"{self.bin}:{os.environ['PATH']}", **env})
+
+    def test_crash_loop_ends_in_safe_mode_and_keeps_the_logs(self):
+        safe = []
+        for _ in range(4):
+            self.assertEqual(self.run_session(SWAY_EXIT="139").returncode, 139)
+            safe.append("safe=1" in (self.tmp / "lumen/session.log").read_text())
+        self.assertEqual(safe, [False, False, False, True])
+        self.assertEqual((self.tmp / "lumen/crash.log").read_text().count("exited with 139"), 4)
+        self.assertEqual(self.run_session().returncode, 0)          # a normal end resets it
+        self.assertFalse((self.tmp / "lumen/crashes").exists())
+
+    def test_exit_to_console_gives_a_shell_once(self):
+        self.assertIn("CONSOLE", self.run_session(LEAVE="1").stdout)
+        self.assertNotIn("CONSOLE", self.run_session().stdout)
+
+
 class UpdateTest(unittest.TestCase):
     """Runs the real lumen-update script against a local git repository."""
 
@@ -978,6 +1110,17 @@ class UpdateTest(unittest.TestCase):
         self.assertEqual(self.update("apply").returncode, 0)
         self.assertEqual(self.check(), (second, second))
         self.assertFalse((self.tmp / "src.new").exists())
+
+    def test_rollback_swaps_versions_and_can_be_undone(self):
+        self.assertNotEqual(self.update("rollback").returncode, 0)      # nothing to go back to
+        for name, commit in (("installed", "new"), ("installed.old", "old")):
+            (self.tmp / name / "bin").mkdir(parents=True)
+            (self.tmp / name / "COMMIT").write_text(commit)
+        for now, other in (("old", "new"), ("new", "old")):
+            result = self.update("rollback")
+            self.assertEqual(result.returncode, 0, result.stderr)
+            self.assertEqual((self.tmp / "installed/COMMIT").read_text(), now)
+            self.assertEqual((self.tmp / "installed.old/COMMIT").read_text(), other)
 
     def test_unreachable_server_is_reported_not_installed(self):
         conf = self.tmp / "bad.conf"

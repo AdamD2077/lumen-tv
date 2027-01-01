@@ -17,6 +17,7 @@ gi.require_version("Gdk", "4.0")
 from gi.repository import Gdk, Gtk  # noqa: E402
 
 from . import audio, ctl  # noqa: E402
+from .i18n import tr  # noqa: E402
 from .sway import HOME_WS  # noqa: E402
 from .widgets import V, icon, label  # noqa: E402
 
@@ -66,8 +67,8 @@ class QuickPanel(Gtk.Window):
         scrim.append(self.panel)
         self.set_child(scrim)
 
-        self.panel.append(label("Quick settings", "quick-title"))
-        self.volume_row = QuickRow("volume", "Volume", on_ok=self.mute, on_step=self.volume)
+        self.panel.append(label(tr("Quick settings"), "quick-title"))
+        self.volume_row = QuickRow("volume", tr("Volume"), on_ok=self.mute, on_step=self.volume)
         self.bar = Gtk.Box(valign=Gtk.Align.CENTER)
         self.bar.add_css_class("progress")
         self.bar.set_size_request(BAR_WIDTH, -1)
@@ -75,18 +76,18 @@ class QuickPanel(Gtk.Window):
         self.fill.add_css_class("progress-fill")
         self.bar.append(self.fill)
         self.volume_row.extra.append(self.bar)
-        self.output_row = QuickRow("display", "Sound output", on_ok=lambda: self.output(1),
+        self.output_row = QuickRow("display", tr("Sound output"), on_ok=lambda: self.output(1),
                                    on_step=self.output)
-        self.keyboard_row = QuickRow("search", "On-screen keyboard", on_ok=self.keyboard)
-        self.close_row = QuickRow("close", "Close this app", on_ok=self.close_app)
-        self.settings_row = QuickRow("settings", "Settings", on_ok=self.open_settings)
-        self.power_row = QuickRow("power", "Power", on_ok=self.open_power)
+        self.keyboard_row = QuickRow("search", tr("On-screen keyboard"), on_ok=self.keyboard)
+        self.close_row = QuickRow("close", tr("Close this app"), on_ok=self.close_app)
+        self.settings_row = QuickRow("settings", tr("Settings"), on_ok=self.open_settings)
+        self.power_row = QuickRow("power", tr("Power"), on_ok=self.open_power)
         self.rows = [self.volume_row, self.output_row, self.keyboard_row, self.close_row,
                      self.settings_row, self.power_row]
         for row in self.rows:
             self.panel.append(row)
         self.panel.append(Gtk.Box(vexpand=True))
-        self.panel.append(label("◀ ▶  change      A  select      B  close", "quick-hint"))
+        self.panel.append(label(tr("◀ ▶  change      A  select      B  close"), "quick-hint"))
         self.index = 0
         self.outputs = []
 
@@ -109,7 +110,7 @@ class QuickPanel(Gtk.Window):
         self.show_volume(audio.volume())
         self.outputs = audio.outputs()
         current = next((o["name"] for o in self.outputs if o["current"]), "")
-        self.output_row.value.set_label(current or "None found")
+        self.output_row.value.set_label(current or tr("None found"))
         self.focus(0)
         self.set_visible(True)
 
@@ -145,10 +146,10 @@ class QuickPanel(Gtk.Window):
     def show_volume(self, state):
         percent, muted = state
         if percent is None:
-            self.volume_row.value.set_label("No sound device")
+            self.volume_row.value.set_label(tr("No sound device"))
             self.fill.set_size_request(0, -1)
             return
-        self.volume_row.value.set_label("Muted" if muted else f"{percent}%")
+        self.volume_row.value.set_label(tr("Muted") if muted else f"{percent}%")
         self.fill.set_size_request(round(BAR_WIDTH * min(percent, 100) / 100), -1)
         (self.bar.add_css_class if muted else self.bar.remove_css_class)("muted")
 
@@ -189,5 +190,5 @@ class QuickPanel(Gtk.Window):
         from . import settings
         from .widgets import ListPage
         self.open_settings()
-        self.shell.push(ListPage(self.shell, "Power", lambda _p: settings.power_items(self.shell),
+        self.shell.push(ListPage(self.shell, tr("Power"), lambda _p: settings.power_items(self.shell),
                                  glyph="power"))

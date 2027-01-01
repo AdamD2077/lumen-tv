@@ -1,0 +1,42 @@
+name: Tests
+
+# Devices install whatever is on main, so everything is checked before and
+# after it gets there.
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  unit:
+    runs-on: ubuntu-24.04-arm
+    container: debian:trixie
+    timeout-minutes: 15
+    steps:
+      - run: apt-get update && apt-get install -y --no-install-recommends git ca-certificates python3-gi python3-evdev gir1.2-gtk-4.0 procps shellcheck
+      - uses: actions/checkout@v7
+      - name: Scripts
+        run: shellcheck -S warning install.sh image/build.sh bin/lumen-session bin/lumen-update bin/lumen-android bin/lumen-android-setup
+      - name: Unit tests
+        # Not as root: the updater ignores the tests' overrides for root.
+        run: |
+          useradd -m tester
+          chown -R tester: .
+          su tester -c "python3 -m unittest discover -s tests"
+
+  install:
+    # The real installer, as on a device, minus Android and a running system.
+    runs-on: ubuntu-24.04-arm
+    container: debian:trixie
+    timeout-minutes: 30
+    steps:
+      - run: apt-get update && apt-get install -y --no-install-recommends git ca-certificates sudo
+      - uses: actions/checkout@v7
+      - name: Install, update, and go back
+        run: bash tests/install_test.sh
+      - name: Typing into an app, inside the TV session's compositor
+        run: su tv -c "bash tests/typing_test.sh"

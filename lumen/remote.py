@@ -141,6 +141,10 @@ def read(path):
         return ""
 
 
+def cache_dir():
+    return Path(os.environ.get("XDG_CACHE_HOME") or Path.home() / ".cache") / "lumen"
+
+
 def system_stats():
     mem = dict(re.findall(r"(\w+):\s+(\d+)", read("/proc/meminfo")))
     total, free = int(mem.get("MemTotal", 0)), int(mem.get("MemAvailable", 0))
@@ -165,6 +169,8 @@ DIAGNOSTICS = [
     ("Session", "echo WAYLAND_DISPLAY=$WAYLAND_DISPLAY XDG_RUNTIME_DIR=$XDG_RUNTIME_DIR "
                 "SWAYSOCK=${SWAYSOCK:+set}; id; pgrep -a -u \"$(id -u)\" -f "
                 "'sway|lumen|waydroid|chromium|flatpak' | cut -c1-150"),
+    ("Crashes", "cat ~/.cache/lumen/crashes 2>/dev/null; "
+                "tail -n 150 ~/.cache/lumen/crash.log 2>&1"),
     ("Android: status", "waydroid status 2>&1; echo; waydroid --version 2>&1"),
     ("Android: container service",
      "systemctl is-enabled waydroid-container 2>&1; systemctl is-active waydroid-container "
@@ -221,7 +227,8 @@ class Device:
         self.launcher = catalog.Launcher(self.sway)
         self.send = send
         self.config_path = config_path
-        self.downloads = Path(downloads or Path.home() / "Downloads")
+        # Uploads only pass through here on their way into Android.
+        self.downloads = Path(downloads or cache_dir() / "uploads")
         self.job = {"name": "", "status": "", "running": False}
         self.lock = threading.Lock()
 
@@ -250,8 +257,11 @@ class Device:
         }
 
     def log(self):
-        path = Path(os.environ.get("XDG_CACHE_HOME") or Path.home() / ".cache") / "lumen/session.log"
-        return {"log": "\n".join(read(path).splitlines()[-200:])}
+        log = "\n".join(read(cache_dir() / "session.log").splitlines()[-200:])
+        crashes = "\n".join(read(cache_dir() / "crash.log").splitlines()[-200:])
+        if crashes:
+            log += "\n\n== Earlier crashes (crash.log)\n" + crashes
+        return {"log": log.strip()}
 
     # --- remote control ---
 
@@ -376,23 +386,31 @@ class Device:
         if not safe.lower().endswith(".apk"):
             raise ApiError("Only .apk files can be installed")
         self.downloads.mkdir(parents=True, exist_ok=True)
-        target = self.downloads / safe
-        with open(target, "wb") as f:
-            remaining = length
-            while remaining:
-                chunk = stream.read(min(remaining, 1 << 20))
-                if not chunk:
-                    raise ApiError("Upload interrupted")
-                f.write(chunk)
-                remaining -= len(chunk)
+        # A name of its own, so a second upload cannot touch one being installed.
+        target = self.downloads / f"{secrets.token_hex(4)}-{safe}"
 
         def install():
-            result = catalog.android_helper("install", str(target))
+            try:
+                result = catalog.android_helper("install", str(target))
+            finally:
+                target.unlink(missing_ok=True)      # Android keeps its own copy
             if result.returncode != 0:
                 return "Failed: " + (result.stderr.strip().splitlines() or ["install"])[-1]
             return f"Installed {safe}"
 
-        self._background(f"Installing {safe}", install)
+        try:
+            with open(target, "wb") as f:
+                remaining = length
+                while remaining:
+                    chunk = stream.read(min(remaining, 1 << 20))
+                    if not chunk:
+                        raise ApiError("Upload interrupted")
+                    f.write(chunk)
+                    remaining -= len(chunk)
+            self._background(f"Installing {safe}", install)
+        except (ApiError, OSError):
+            target.unlink(missing_ok=True)
+            raise
 
     # --- system ---
 
@@ -408,6 +426,13 @@ class Device:
             return "Updated. Lumen TV is restarting." if ok else "Failed: see the update log on the TV"
 
         self._background("Updating Lumen TV", update)
+
+    def do_rollback(self, _body):
+        def rollback():
+            ok, _ = run("sudo", "-n", str(config.ROOT / "bin/lumen-update"), "rollback", timeout=60)
+            return "Now on the previous version" if ok else "Failed: there is no previous version"
+
+        self._background("Going back to the previous version", rollback)
 
     def do_power(self, body):
         action = {"restart": "reboot", "shutdown": "poweroff"}.get(body.get("action"))

@@ -3,6 +3,8 @@
 #
 #   lumen-update check    print installed= and latest= commit ids (no root needed)
 #   lumen-update apply    download the latest version and install it (root)
+#   lumen-update rollback go back to the version before the last update (root)
+#   lumen-update system   install updates for the system's own packages (root)
 #
 # The repository and branch come from /etc/lumen/update.conf.
 set -u
@@ -46,6 +48,14 @@ latest() {
     echo "$id"
 }
 
+need_root() { [ "$(id -u)" = 0 ] || [ -n "${LUMEN_UPDATE_SRC:-}" ] || die "lumen-update $1 must run as root"; }
+start_log() {
+    [ "$(id -u)" = 0 ] || return 0
+    exec >>/var/log/lumen-update.log 2>&1
+    LOGGING=1
+    echo "=== $(date) $*"
+}
+
 case "${1:-}" in
     check)
         new="$(latest)" || exit 1
@@ -53,12 +63,8 @@ case "${1:-}" in
         echo "latest=$new"
         ;;
     apply)
-        [ "$(id -u)" = 0 ] || [ -n "${LUMEN_UPDATE_SRC:-}" ] || die "lumen-update apply must run as root"
-        if [ "$(id -u)" = 0 ]; then
-            exec >>/var/log/lumen-update.log 2>&1
-            LOGGING=1
-            echo "=== $(date) updating from $REPO ($BRANCH)"
-        fi
+        need_root apply
+        start_log "updating from $REPO ($BRANCH)"
         # A fresh download every time: nothing left over from an interrupted one.
         tmp="$SRC_DIR.new"
         rm -rf "$tmp"
@@ -71,7 +77,35 @@ case "${1:-}" in
         LUMEN_UPDATE=1 bash "$SRC_DIR/install.sh" || die "Installing the update failed"
         echo "=== updated to $(installed)"
         ;;
+    rollback)
+        need_root rollback
+        start_log "going back to the previous version"
+        old="$HOME_DIR.old"
+        [ -d "$old/bin" ] && [ -d "$HOME_DIR" ] || die "There is no previous version to go back to"
+        # Swap the two, so that going back can itself be undone.
+        if ! mv --exchange -T "$old" "$HOME_DIR" 2>/dev/null; then
+            tmp="$HOME_DIR.swap"
+            rm -rf "$tmp"
+            mv "$HOME_DIR" "$tmp" && mv "$old" "$HOME_DIR" && mv "$tmp" "$old" \
+                || die "Going back failed"
+        fi
+        sync
+        echo "=== now on $(installed)"
+        # The session starts these again, on the version now installed.
+        [ "$(id -u)" = 0 ] && pkill -f "lumen\.(input|remote|shell)"
+        exit 0
+        ;;
+    system)
+        [ "$(id -u)" = 0 ] || die "lumen-update system must run as root"
+        start_log "updating system packages"
+        command -v unattended-upgrade >/dev/null || die "Update Lumen TV first"
+        systemctl stop apt-daily.service 2>/dev/null
+        apt-get update || die "Could not reach the update server"
+        # The same selection as the daily automatic run (see install.sh).
+        unattended-upgrade -v || die "Installing the system updates failed"
+        echo "=== system packages updated"
+        ;;
     *)
-        die "usage: lumen-update check|apply"
+        die "usage: lumen-update check|apply|rollback|system"
         ;;
 esac

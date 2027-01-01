@@ -156,3 +156,8 @@ window.splash { background-color: transparent; }
   animation: lumen-spin 0.9s linear infinite;
 }
 @keyframes lumen-spin { to { transform: rotate(360deg); } }
+
+/* Arabic letters are joined: spacing them apart would break the words. */
+.lang-ar .hero-kind, .lang-ar .hero-title, .lang-ar .wordmark, .lang-ar .page-title {
+  letter-spacing: 0;
+}

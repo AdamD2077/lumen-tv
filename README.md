@@ -89,6 +89,10 @@ screen if it covers what you are typing.
 
 ![On-screen keyboard](docs/keyboard.png)
 
+The **ع** key switches to Arabic letters and **En** back. Arabic (also when sent
+from the phone) works in Lumen TV, websites and Linux apps; Android apps may
+ignore it, so use Android's own keyboard there.
+
 A USB keyboard works everywhere too: arrows, Enter, Escape, Menu, and
 `Super+H` for home, `Super+Q` to close an app, `Super+K` for the on-screen
 keyboard.
@@ -140,6 +144,10 @@ returns, so a mode your TV cannot show never leaves you with a black screen.
 still feels slow, turn off Animations on the same page, and check
 Settings › About › Graphics: it should say GPU, not Software.
 
+**Language.** Settings › Language switches Lumen TV's own screens between English
+and Arabic. The layout stays left to right so the controller's directions
+always match. The web remote is in English.
+
 **Files.** USB drives mount themselves and appear under Files. Photos open in
 a full-screen viewer (left/right to browse), videos and music in mpv.
 
@@ -178,43 +186,47 @@ every device installs next. The source is set in `/etc/lumen/update.conf`
 (`REPO=` and `BRANCH=`), in case you want a device to follow a fork or a
 testing branch. The log is `/var/log/lumen-update.log`.
 
+A new version is prepared and checked next to the installed one and then
+swapped in, so losing power or a broken download leaves a working system. The
+version before it is kept: **Settings › System update › Previous version** (or
+the web remote, or `sudo lumen-update rollback`) goes back to it.
+
+**The system itself.** The browser and the other Debian and Raspberry Pi
+packages are updated daily in the background, or right away with **Update system
+packages** on the same page. The device never restarts by itself. Waydroid is not
+included: it is left at its installed version because an upgrade would undo a
+fix Android's network needs.
+
 ## Configuration
 
 Settings are stored in `~/.config/lumen/config.json` (web apps, favorites,
-hidden apps, search engine, whether 4K TVs are driven at 1080p). Logs are in
-`~/.cache/lumen/session.log`.
+hidden apps, search engine, resolution, language). Logs are in
+`~/.cache/lumen/session.log` and `crash.log`.
 
 ## Status
 
-Developed and tested on a desktop PC; **not yet run on a Raspberry Pi.**
+In daily use on a Raspberry Pi 5: the boot-to-TV session, Android apps, web
+apps and in-system updates.
 
-Verified:
+Every change is checked on GitHub before devices can install it
+(`.github/workflows/test.yml`): the unit tests, the real installer in a clean
+Debian system (install, update, going back, a broken update), and typing into
+an app inside sway.
 
-- The launcher: every screen, navigation, the add-web-app flow, menus and the
-  file browser (`tools/screenshot.py` renders the screenshots above).
-- The controller daemon, end to end against a virtual gamepad: detection,
-  button mapping, key repeat, pointer, hot-unplug.
-- The updater script against a local git repository: check, apply, a second
-  update, and the failure cases (server unreachable, bad download).
-- Remote access: pairing, PIN lock-out, refusal of unpaired and cross-site
-  requests, the remote keys, typing, and web app management, against the real
-  server. The web page itself has **not** been viewed in a browser yet.
-- `python3 -m unittest discover tests` covers the controller mapping, keyboard
-  layout, sway protocol, app catalogue, settings parsing, resolutions, icons, the store, remote access and the updater.
+Less tested:
 
-Not yet verified, because they need the real hardware:
-
-- `install.sh`, the boot-to-TV session and the sway configuration
-- A full in-system update on a device (it re-runs `install.sh` as root)
-- Waydroid on the Pi (GPU acceleration, start-up time, app compatibility)
-- Installing and running Flatpak apps, and installing the Android stores
-- Chromium kiosk behaviour and whether the streaming sites accept it (DRM
-  services need Widevine, which the installer adds only if the OS provides it)
-- The on-screen keyboard as an overlay above other apps
+- The ready-to-flash image
 - HDMI-CEC remotes
-- The image build
+- Typing Arabic into Android apps (see the on-screen keyboard above)
+- Whether each streaming site accepts the browser (DRM services need Widevine,
+  which the installer adds only where the OS provides it)
 
-Expect to fix a few things on first boot.
+`python3 -m unittest discover tests` runs the unit tests on any PC.
+
+**If the screen goes black:** when the session crashes it restarts by itself,
+and after three crashes in a row it starts in a safe mode that leaves the
+resolution alone and does not start Android. Each crash is kept in
+`~/.cache/lumen/crash.log`, which the web remote's session log also shows.
 
 ## Layout
 

@@ -8,7 +8,7 @@ COLS = 20  # grid units per row; a normal key is 2 wide
 @dataclass(frozen=True)
 class Key:
     label: str
-    action: str = "char"   # char | shift | layer | space | left | right | backspace | enter | done
+    action: str = "char"   # char | shift | layer | language | space | left | right | backspace | enter | done
     span: int = 2
 
 
@@ -17,7 +17,7 @@ def _chars(text):
 
 
 _BOTTOM = [
-    Key("?123", "layer", 3), Key("space", "space", 6), Key("←", "left"), Key("→", "right"),
+    Key("?123", "layer", 3), Key("ع", "language"), Key("space", "space", 4), Key("←", "left"), Key("→", "right"),
     Key("⌫", "backspace"), Key("⏎", "enter"), Key("Done", "done", 3),
 ]
 
@@ -36,6 +36,13 @@ LAYERS = {
         _chars("~`|<>{}[]^"),
         [Key("abc", "layer", 3)] + _BOTTOM[1:],
     ],
+    "arabic": [
+        _chars("ذءأإآؤئىة؟"),
+        _chars("ضصثقفغعهخح"),
+        _chars("شسيبلاتنمك"),
+        _chars("جدروزطظ،.-"),
+        [_BOTTOM[0], Key("En", "language")] + _BOTTOM[2:],
+    ],
 }
 
 
@@ -43,7 +50,7 @@ class OskModel:
     """Which key is selected, and what pressing it means."""
 
     def __init__(self):
-        self.layer = "letters"
+        self.layer = self.letters = "letters"     # letters: what "abc" returns to
         self.shift = False
         self.row, self.col = 2, 4
 
@@ -80,7 +87,14 @@ class OskModel:
         self.shift = not self.shift
 
     def toggle_layer(self):
-        self.layer = "symbols" if self.layer == "letters" else "letters"
+        self._show(self.letters if self.layer == "symbols" else "symbols")
+
+    def toggle_language(self):
+        self.letters = "letters" if self.letters == "arabic" else "arabic"
+        self._show(self.letters)
+
+    def _show(self, layer):
+        self.layer = layer
         self.shift = False
         self.col = min(self.col, len(self.rows[self.row]) - 1)
 
@@ -91,6 +105,8 @@ class OskModel:
             self.toggle_shift()
         elif key.action == "layer":
             self.toggle_layer()
+        elif key.action == "language":
+            self.toggle_language()
         elif key.action == "char":
             text = self.label(key)
             self.shift = False  # shift applies to one letter, like a phone keyboard

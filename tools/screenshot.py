@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Open the launcher, walk through it and save PNG screenshots (development aid).
 
-    tools/screenshot.py OUT_DIR
+    tools/screenshot.py OUT_DIR [LANGUAGE]
 
 Needs a desktop session with a display of at least 1920x1080. It runs with the
 default configuration and without sway, so nothing is launched or changed.
@@ -21,7 +21,7 @@ gi.require_version("Gsk", "4.0")
 gi.require_version("Graphene", "1.0")
 from gi.repository import GLib, Graphene, Gsk, Gtk  # noqa: E402
 
-from lumen import apps, osk_view, shell  # noqa: E402
+from lumen import apps, config, osk_view, shell  # noqa: E402
 
 apps.flatpak_dirs = lambda: []      # only the default apps, not this computer's own
 
@@ -82,7 +82,7 @@ def shoot(app, out_dir):
     class NoOutput:
         def tap(self, *_):
             pass
-        type_char = tap
+        type_text = tap
 
     osk = osk_view.OskController(NoOutput())
     osk.show()
@@ -94,7 +94,8 @@ def shoot(app, out_dir):
     osk.hide()
 
 
-def main(out_dir):
+def main(out_dir, language="en"):
+    config.save({**config.load(), "language": language})      # in the temporary folder
     os.makedirs(out_dir, exist_ok=True)
     app = shell.Application()
 
@@ -109,4 +110,4 @@ def main(out_dir):
 
 
 if __name__ == "__main__":
-    main(sys.argv[1] if len(sys.argv) > 1 else "screenshots")
+    main(*(sys.argv[1:3] or ["screenshots"]))
